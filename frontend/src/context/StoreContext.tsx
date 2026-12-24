@@ -5,7 +5,9 @@ import type {
   Coupon,
   CurrencyCode,
   Order,
+  PageContent,
   Product,
+  Promotion,
   Review,
   StoreSetting,
   User
@@ -15,7 +17,9 @@ import {
   DEMO_CATEGORIES,
   DEMO_COUPONS,
   DEMO_ORDERS,
+  DEMO_PAGE_CONTENT,
   DEMO_PRODUCTS,
+  DEMO_PROMOTIONS,
   DEMO_REVIEWS,
   DEMO_SETTINGS,
   DEMO_USERS
@@ -31,6 +35,8 @@ interface StoreContextValue {
   loading: boolean;
   demoMode: boolean;
   settings: StoreSetting;
+  pageContent: PageContent;
+  promotions: Promotion[];
   categories: Category[];
   products: Product[];
   coupons: Coupon[];
@@ -47,63 +53,93 @@ interface StoreContextValue {
   removeFromCart: (key: string) => void;
   clearCart: () => void;
   toggleWishlist: (productId: string) => void;
-  login: (email: string, password: string) => Promise<User>;
+  login: (email: string, password: string, expectedRole?: 'VENDOR' | 'ADMIN' | 'DESIGNER' | 'CUSTOMER') => Promise<User>;
   register: (payload: { name: string; email: string; password: string; phone?: string; city?: string }) => Promise<User>;
   logout: () => void;
   refreshStore: () => Promise<void>;
+  savePageContent: (next: PageContent) => Promise<void>;
   recordDemoOrder: (order: Order) => void;
   setLocalProducts: React.Dispatch<React.SetStateAction<Product[]>>;
   setLocalSettings: React.Dispatch<React.SetStateAction<StoreSetting>>;
   setLocalCategories: React.Dispatch<React.SetStateAction<Category[]>>;
   setLocalCoupons: React.Dispatch<React.SetStateAction<Coupon[]>>;
   setLocalReviews: React.Dispatch<React.SetStateAction<Review[]>>;
+  setLocalPromotions: React.Dispatch<React.SetStateAction<Promotion[]>>;
+  resetDemoDatabase: () => void;
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
 
 const CART_KEY = 'aditya_decor_v2_cart';
 const WISH_KEY = 'aditya_decor_v2_wish';
+const DB_KEY = 'aditya_decor_shared_db_v3';
+
+function loadLocal<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(DB_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return parsed[key] !== undefined ? (parsed[key] as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [demoMode, setDemoMode] = useState(!isApiConfigured());
-  const [settings, setSettings] = useState<StoreSetting>(DEMO_SETTINGS);
-  const [categories, setCategories] = useState<Category[]>(DEMO_CATEGORIES);
-  const [products, setProducts] = useState<Product[]>(DEMO_PRODUCTS);
-  const [coupons, setCoupons] = useState<Coupon[]>(DEMO_COUPONS);
-  const [reviews, setReviews] = useState<Review[]>(DEMO_REVIEWS);
-  const [demoOrders, setDemoOrders] = useState<Order[]>(DEMO_ORDERS);
-  const [user, setUser] = useState<User | null>(null);
+  const [settings, setSettings] = useState<StoreSetting>(() => loadLocal('settings', DEMO_SETTINGS));
+  const [pageContent, setPageContent] = useState<PageContent>(() => loadLocal('pageContent', DEMO_PAGE_CONTENT));
+  const [promotions, setPromotions] = useState<Promotion[]>(() => loadLocal('promotions', DEMO_PROMOTIONS));
+  const [categories, setCategories] = useState<Category[]>(() => loadLocal('categories', DEMO_CATEGORIES));
+  const [products, setProducts] = useState<Product[]>(() => loadLocal('products', DEMO_PRODUCTS));
+  const [coupons, setCoupons] = useState<Coupon[]>(() => loadLocal('coupons', DEMO_COUPONS));
+  const [reviews, setReviews] = useState<Review[]>(() => loadLocal('reviews', DEMO_REVIEWS));
+  const [demoOrders, setDemoOrders] = useState<Order[]>(() => loadLocal('orders', DEMO_ORDERS));
+  const [user, setUser] = useState<User | null>(() => {
+    try {
+      const saved = localStorage.getItem('aditya_decor_session_user');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const [cart, setCart] = useState<CartItem[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(CART_KEY) || '[]');
-    } catch {
-      return [];
-    }
+    try { return JSON.parse(localStorage.getItem(CART_KEY) || '[]'); } catch { return []; }
   });
   const [wishlist, setWishlist] = useState<string[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(WISH_KEY) || '["prd-1","prd-6"]');
-    } catch {
-      return [];
-    }
+    try { return JSON.parse(localStorage.getItem(WISH_KEY) || '[]'); } catch { return []; }
   });
 
+  // Persist local shared DB so Admin/Designer/Vendor edits show immediately to customers on refresh
   useEffect(() => {
-    localStorage.setItem(CART_KEY, JSON.stringify(cart));
-  }, [cart]);
-
-  useEffect(() => {
-    localStorage.setItem(WISH_KEY, JSON.stringify(wishlist));
-  }, [wishlist]);
-
-  useEffect(() => {
-    if (settings.accentColor) {
-      document.documentElement.style.setProperty('--accent-dyn', settings.accentColor);
+    if (!demoMode) return;
+    try {
+      localStorage.setItem(DB_KEY, JSON.stringify({
+        settings, pageContent, promotions, categories, products, coupons, reviews, orders: demoOrders
+      }));
+    } catch {
+      // ignore quota error
     }
-  }, [settings.accentColor]);
+  }, [demoMode, settings, pageContent, promotions, categories, products, coupons, reviews, demoOrders]);
+
+  useEffect(() => { localStorage.setItem(CART_KEY, JSON.stringify(cart)); }, [cart]);
+  useEffect(() => { localStorage.setItem(WISH_KEY, JSON.stringify(wishlist)); }, [wishlist]);
+
+  useEffect(() => {
+    if (user) localStorage.setItem('aditya_decor_session_user', JSON.stringify(user));
+    else localStorage.removeItem('aditya_decor_session_user');
+  }, [user]);
+
+  useEffect(() => {
+    const theme = pageContent.theme || DEMO_PAGE_CONTENT.theme;
+    document.documentElement.style.setProperty('--accent-dyn', theme.accentColor || settings.accentColor || '#b8864b');
+    document.documentElement.style.setProperty('--canvas-dyn', theme.canvasColor || '#faf8f4');
+    document.documentElement.style.setProperty('--ink-dyn', theme.inkColor || '#141618');
+    document.documentElement.style.setProperty('--font-display-dyn', `"${theme.displayFont || 'Cormorant Garamond'}", Georgia, serif`);
+  }, [pageContent.theme, settings.accentColor]);
 
   const toast = useCallback((msg: string, type: 'info' | 'success' | 'error' = 'info') => {
     const id = Date.now() + Math.random();
@@ -124,8 +160,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         products: Product[];
         coupons: Coupon[];
         reviews: Review[];
+        pageContent: PageContent | null;
+        promotions: Promotion[];
       }>('/api/store/bootstrap');
       if (data.settings) setSettings(data.settings);
+      if (data.pageContent) setPageContent({ ...DEMO_PAGE_CONTENT, ...data.pageContent });
+      setPromotions(data.promotions || []);
       setCategories(data.categories || []);
       setProducts(data.products || []);
       setCoupons(data.coupons || []);
@@ -141,15 +181,34 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     refreshStore();
     if (isApiConfigured() && getToken()) {
-      apiRequest<User>('/api/auth/me')
-        .then((u) => setUser(u))
-        .catch(() => setToken(null));
+      apiRequest<User>('/api/auth/me').then((u) => setUser(u)).catch(() => setToken(null));
     }
   }, [refreshStore]);
 
-  const setCurrency = (currency: CurrencyCode) => {
-    setSettings((prev) => ({ ...prev, currency }));
-  };
+  // Live sync across tabs in preview mode
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === DB_KEY && e.newValue && demoMode) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (parsed.settings) setSettings(parsed.settings);
+          if (parsed.pageContent) setPageContent(parsed.pageContent);
+          if (parsed.promotions) setPromotions(parsed.promotions);
+          if (parsed.categories) setCategories(parsed.categories);
+          if (parsed.products) setProducts(parsed.products);
+          if (parsed.coupons) setCoupons(parsed.coupons);
+          if (parsed.reviews) setReviews(parsed.reviews);
+          if (parsed.orders) setDemoOrders(parsed.orders);
+        } catch {
+          // ignore
+        }
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [demoMode]);
+
+  const setCurrency = (currency: CurrencyCode) => setSettings((prev) => ({ ...prev, currency }));
 
   const addToCart = (product: Product, color?: string, addonIds: string[] = [], qty = 1) => {
     if (settings.storeStatus === 'paused') {
@@ -178,15 +237,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return [
         ...prev,
         {
-          key,
-          productId: product.id,
-          name: product.name,
-          image: product.image,
-          color: chosenColor,
-          addonIds: chosenAddons.map((a) => a.id),
-          addonNames: chosenAddons.map((a) => a.name),
-          unitPrice: basePrice + addonSum,
-          qty: Math.min(product.stock, qty)
+          key, productId: product.id, name: product.name, image: product.image,
+          color: chosenColor, addonIds: chosenAddons.map((a) => a.id), addonNames: chosenAddons.map((a) => a.name),
+          unitPrice: basePrice + addonSum, qty: Math.min(product.stock, qty)
         }
       ];
     });
@@ -195,15 +248,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const updateCartQty = (key: string, delta: number) => {
     setCart((prev) =>
-      prev
-        .map((it) => {
-          if (it.key !== key) return it;
-          const prod = products.find((p) => p.id === it.productId);
-          const next = it.qty + delta;
-          if (next <= 0) return null;
-          return { ...it, qty: Math.min(prod?.stock ?? 99, next) };
-        })
-        .filter(Boolean) as CartItem[]
+      prev.map((it) => {
+        if (it.key !== key) return it;
+        const prod = products.find((p) => p.id === it.productId);
+        const next = it.qty + delta;
+        if (next <= 0) return null;
+        return { ...it, qty: Math.min(prod?.stock ?? 99, next) };
+      }).filter(Boolean) as CartItem[]
     );
   };
 
@@ -229,10 +280,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return res.user;
     }
     const clean = email.trim().toLowerCase();
+    // Check dynamically registered users in localStorage too
+    const storedUsersRaw = localStorage.getItem('aditya_decor_local_users');
+    const localUsers: Array<User & { password?: string }> = storedUsersRaw ? JSON.parse(storedUsersRaw) : [];
+    const customMatch = localUsers.find((u) => u.email.toLowerCase() === clean);
+    if (customMatch && customMatch.password === password) {
+      const { password: _, ...safe } = customMatch;
+      setUser(safe);
+      return safe;
+    }
     const demoPass: Record<string, string> = {
-      'admin@Aditya Decor.in': 'admin123',
-      'vendor@Aditya Decor.in': 'vendor123',
-      'priya@example.com': 'user123'
+      'admin@adityadecor.in': 'admin123',
+      'designer@adityadecor.in': 'designer123',
+      'vendor@adityadecor.in': 'vendor123',
+      'priya@example.com': 'user123',
+      'arjun.m@apexmalls.in': 'user123'
     };
     const match = DEMO_USERS.find((u) => u.email.toLowerCase() === clean);
     if (!match || demoPass[clean] !== password) {
@@ -252,18 +314,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setUser(res.user);
       return res.user;
     }
+    const clean = payload.email.trim().toLowerCase();
     const created: User = {
-      id: `usr-${Date.now()}`,
-      name: payload.name,
-      email: payload.email.toLowerCase(),
-      role: 'CUSTOMER',
-      status: 'ACTIVE',
-      phone: payload.phone || '',
-      city: payload.city || '',
-      vendorId: null,
-      totalOrders: 0,
-      totalSpent: 0
+      id: `usr-${Date.now()}`, name: payload.name.trim(), email: clean,
+      role: 'CUSTOMER', status: 'ACTIVE', phone: payload.phone || '', city: payload.city || '',
+      vendorId: null, totalOrders: 0, totalSpent: 0, joinedAt: new Date().toISOString()
     };
+    const storedUsersRaw = localStorage.getItem('aditya_decor_local_users');
+    const localUsers: Array<User & { password?: string }> = storedUsersRaw ? JSON.parse(storedUsersRaw) : [];
+    if (localUsers.some((u) => u.email.toLowerCase() === clean) || DEMO_USERS.some((u) => u.email.toLowerCase() === clean)) {
+      throw new Error('An account with this email already exists.');
+    }
+    localStorage.setItem('aditya_decor_local_users', JSON.stringify([...localUsers, { ...created, password: payload.password }]));
     setUser(created);
     return created;
   };
@@ -272,6 +334,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setToken(null);
     setUser(null);
     toast('Signed out');
+  };
+
+  const savePageContent = async (next: PageContent) => {
+    if (!demoMode && isApiConfigured()) {
+      const saved = await apiRequest<PageContent>('/api/store/content', {
+        method: 'PUT',
+        body: JSON.stringify(next)
+      });
+      setPageContent(saved);
+      return;
+    }
+    setPageContent(next);
   };
 
   const recordDemoOrder = (order: Order) => {
@@ -284,38 +358,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
+  const resetDemoDatabase = () => {
+    localStorage.removeItem(DB_KEY);
+    setSettings(DEMO_SETTINGS);
+    setPageContent(DEMO_PAGE_CONTENT);
+    setPromotions(DEMO_PROMOTIONS);
+    setCategories(DEMO_CATEGORIES);
+    setProducts(DEMO_PRODUCTS);
+    setCoupons(DEMO_COUPONS);
+    setReviews(DEMO_REVIEWS);
+    setDemoOrders(DEMO_ORDERS);
+    toast('Store database reset to defaults', 'success');
+  };
+
   return (
     <StoreContext.Provider
       value={{
-        loading,
-        demoMode,
-        settings,
-        categories,
-        products,
-        coupons,
-        reviews,
-        user,
-        cart,
-        wishlist,
-        toasts,
-        demoOrders,
-        toast,
-        setCurrency,
-        addToCart,
-        updateCartQty,
-        removeFromCart,
-        clearCart,
-        toggleWishlist,
-        login,
-        register,
-        logout,
-        refreshStore,
-        recordDemoOrder,
-        setLocalProducts: setProducts,
-        setLocalSettings: setSettings,
-        setLocalCategories: setCategories,
-        setLocalCoupons: setCoupons,
-        setLocalReviews: setReviews
+        loading, demoMode, settings, pageContent, promotions, categories, products, coupons, reviews,
+        user, cart, wishlist, toasts, demoOrders,
+        toast, setCurrency, addToCart, updateCartQty, removeFromCart, clearCart, toggleWishlist,
+        login, register, logout, refreshStore, savePageContent, recordDemoOrder,
+        setLocalProducts: setProducts, setLocalSettings: setSettings,
+        setLocalCategories: setCategories, setLocalCoupons: setCoupons,
+        setLocalReviews: setReviews, setLocalPromotions: setPromotions,
+        resetDemoDatabase
       }}
     >
       {children}

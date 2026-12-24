@@ -58,10 +58,11 @@ Deploy `/backend` with `backend/Dockerfile`, attach a managed **MySQL 8** databa
 
 ## Demo Login Accounts (seeded)
 
-| Role | Email | Password |
-| :--- | :--- | :--- |
-| **Admin** | `admin@Aditya Decor.in` | `admin123` |
-| **Vendor** | `vendor@Aditya Decor.in` | `vendor123` |
-| **Customer** | `priya@example.com` | `user123` |
+| Role | Email | Password | Portal URL |
+| :--- | :--- | :--- | :--- |
+| **Admin** | `admin@adityadecor.in` | `admin123` | `/admin` *(private — hidden from public navbar)* |
+| **Website Designer** | `designer@adityadecor.in` | `designer123` | `/designer` *(edit all page text, images, menus, themes)* |
+| **Vendor** | `vendor@adityadecor.in` | `vendor123` | `/vendor` *(or Vendor Login button on storefront)* |
+| **Customer** | `priya@example.com` | `user123` | `/` *(Login / Sign Up on storefront)* |
 
 *(Security: passwords are stored as `bcryptjs` hashes in MySQL; order totals, discounts, coupons, taxes, and stock decrements execute server-side inside a Prisma `$transaction`; Vendor endpoints are scoped strictly to the authenticated vendor's products, orders, and POs.)*

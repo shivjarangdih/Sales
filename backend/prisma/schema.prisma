@@ -9,6 +9,7 @@ datasource db {
 
 enum UserRole {
   ADMIN
+  DESIGNER
   VENDOR
   CUSTOMER
 }
@@ -81,7 +82,7 @@ model StoreSetting {
   taxRate               Decimal  @default(18.00) @db.Decimal(5, 2)
   shippingFee           Decimal  @default(12000.00) @db.Decimal(12, 2)
   freeShippingThreshold Decimal  @default(250000.00) @db.Decimal(12, 2)
-  contactEmail          String   @default("hello@Aditya Decorstudio.in")
+  contactEmail          String   @default("hello@adityadecor.in")
   contactPhone          String   @default("+91 98200 44120")
   address               String   @default("Plot 14, Design District, Gurugram, Haryana 122002")
   accentColor           String   @default("#b8864b")
@@ -324,4 +325,33 @@ model AuditLog {
 
   @@index([createdAt])
   @@map("audit_logs")
+}
+
+model PageContent {
+  id          String   @id @default("home") @db.VarChar(64)
+  contentJson Json
+  updatedBy   String   @default("System") @db.VarChar(120)
+  updatedAt   DateTime @updatedAt
+
+  @@map("page_content")
+}
+
+model Promotion {
+  id              String    @id @default(cuid())
+  title           String    @db.VarChar(160)
+  subtitle        String    @default("") @db.VarChar(255)
+  bannerImage     String    @default("") @db.VarChar(500)
+  ctaText         String    @default("Shop Offer") @db.VarChar(60)
+  ctaLink         String    @default("#catalog") @db.VarChar(200)
+  discountPercent Decimal   @default(0.00) @db.Decimal(5, 2)
+  categoryScope   String    @default("all") @db.VarChar(64)
+  couponCode      String    @default("") @db.VarChar(48)
+  startsAt        DateTime?
+  endsAt          DateTime?
+  active          Boolean   @default(true)
+  showBanner      Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@map("promotions")
 }

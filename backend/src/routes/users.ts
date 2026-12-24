@@ -21,7 +21,7 @@ usersRouter.post('/', async (req, res) => {
     name: z.string().min(2),
     email: z.string().email(),
     password: z.string().min(6),
-    role: z.enum(['ADMIN', 'VENDOR', 'CUSTOMER']).default('CUSTOMER'),
+    role: z.enum(['ADMIN', 'DESIGNER', 'VENDOR', 'CUSTOMER']).default('CUSTOMER'),
     status: z.enum(['ACTIVE', 'VIP', 'BLOCKED']).default('ACTIVE'),
     phone: z.string().default(''),
     city: z.string().default(''),
@@ -50,7 +50,7 @@ usersRouter.post('/', async (req, res) => {
 usersRouter.patch('/:id', async (req, res) => {
   const schema = z.object({
     name: z.string().min(2).optional(),
-    role: z.enum(['ADMIN', 'VENDOR', 'CUSTOMER']).optional(),
+    role: z.enum(['ADMIN', 'DESIGNER', 'VENDOR', 'CUSTOMER']).optional(),
     status: z.enum(['ACTIVE', 'VIP', 'BLOCKED']).optional(),
     phone: z.string().optional(),
     city: z.string().optional(),

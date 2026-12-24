@@ -21,7 +21,7 @@ export function serializeCategory(c: any) {
 }
 
 storeRouter.get('/bootstrap', async (_req, res) => {
-  const [settings, categories, products, coupons, reviews] = await Promise.all([
+  const [settings, categories, products, coupons, reviews, pageContent, promotions] = await Promise.all([
     prisma.storeSetting.findUnique({ where: { id: 1 } }),
     prisma.category.findMany({ where: { active: true }, orderBy: { sortOrder: 'asc' } }),
     prisma.product.findMany({
@@ -33,7 +33,9 @@ storeRouter.get('/bootstrap', async (_req, res) => {
       where: { active: true },
       select: { id: true, code: true, description: true, type: true, value: true, minOrder: true, maxDiscount: true, categoryScope: true, usageLimit: true, usedCount: true, expiresAt: true, active: true }
     }),
-    prisma.review.findMany({ where: { status: 'APPROVED' }, orderBy: { createdAt: 'desc' }, take: 12 })
+    prisma.review.findMany({ where: { status: 'APPROVED' }, orderBy: { createdAt: 'desc' }, take: 12 }),
+    prisma.pageContent.findUnique({ where: { id: 'home' } }),
+    prisma.promotion.findMany({ where: { active: true }, orderBy: { createdAt: 'desc' } })
   ]);
 
   res.json({
@@ -48,11 +50,28 @@ storeRouter.get('/bootstrap', async (_req, res) => {
       colors: p.colorsJson, addons: p.addonsJson, description: p.description, highlights: p.highlightsJson
     })),
     coupons: coupons.map((c) => ({ ...c, value: Number(c.value), minOrder: Number(c.minOrder), maxDiscount: Number(c.maxDiscount) })),
-    reviews
+    reviews,
+    pageContent: pageContent ? pageContent.contentJson : null,
+    promotions: promotions.map((pr) => ({ ...pr, discountPercent: Number(pr.discountPercent) }))
   });
 });
 
-storeRouter.patch('/settings', requireAuth, requireRole('ADMIN'), async (req, res) => {
+storeRouter.get('/content', async (_req, res) => {
+  const row = await prisma.pageContent.findUnique({ where: { id: 'home' } });
+  res.json(row ? row.contentJson : null);
+});
+
+storeRouter.put('/content', requireAuth, requireRole('ADMIN', 'DESIGNER'), async (req, res) => {
+  const updated = await prisma.pageContent.upsert({
+    where: { id: 'home' },
+    update: { contentJson: req.body, updatedBy: req.user!.name },
+    create: { id: 'home', contentJson: req.body, updatedBy: req.user!.name }
+  });
+  await logAudit({ userId: req.user!.id, actor: req.user!.name, action: 'Published storefront page content & design updates', category: 'design' });
+  res.json(updated.contentJson);
+});
+
+storeRouter.patch('/settings', requireAuth, requireRole('ADMIN', 'DESIGNER'), async (req, res) => {
   const schema = z.object({
     storeName: z.string().min(2).max(120).optional(),
     tagline: z.string().max(255).optional(),

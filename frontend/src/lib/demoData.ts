@@ -3,7 +3,9 @@ import type {
   Category,
   Coupon,
   Order,
+  PageContent,
   Product,
+  Promotion,
   PurchaseOrder,
   Quote,
   Review,
@@ -21,7 +23,7 @@ export const DEMO_SETTINGS: StoreSetting = {
   taxRate: 18,
   shippingFee: 12000,
   freeShippingThreshold: 250000,
-  contactEmail: 'hello@Aditya Decorstudio.in',
+  contactEmail: 'hello@adityadecor.in',
   contactPhone: '+91 98200 44120',
   address: 'Plot 14, Design District, Gurugram, Haryana 122002',
   accentColor: '#b8864b',
@@ -155,8 +157,9 @@ export const DEMO_COUPONS: Coupon[] = [
 ];
 
 export const DEMO_USERS: User[] = [
-  { id: 'usr-admin', name: 'Shiv Admin', email: 'admin@Aditya Decor.in', role: 'ADMIN', status: 'ACTIVE', phone: '+91 98200 44120', city: 'Gurugram', vendorId: null, totalOrders: 0, totalSpent: 0 },
-  { id: 'usr-vendor', name: 'Rajesh Kulkarni', email: 'vendor@Aditya Decor.in', role: 'VENDOR', status: 'ACTIVE', phone: '+91 98111 22345', city: 'Pune', vendorId: 'vnd-1', totalOrders: 0, totalSpent: 0 },
+  { id: 'usr-admin', name: 'Shiv Admin', email: 'admin@adityadecor.in', role: 'ADMIN', status: 'ACTIVE', phone: '+91 98200 44120', city: 'Gurugram', vendorId: null, totalOrders: 0, totalSpent: 0 },
+  { id: 'usr-designer', name: 'Aarav Designer', email: 'designer@adityadecor.in', role: 'DESIGNER', status: 'ACTIVE', phone: '+91 98200 44121', city: 'Mumbai', vendorId: null, totalOrders: 0, totalSpent: 0 },
+  { id: 'usr-vendor', name: 'Rajesh Kulkarni', email: 'vendor@adityadecor.in', role: 'VENDOR', status: 'ACTIVE', phone: '+91 98111 22345', city: 'Pune', vendorId: 'vnd-1', totalOrders: 0, totalSpent: 0 },
   { id: 'usr-1', name: 'Priya Sharma', email: 'priya@example.com', role: 'CUSTOMER', status: 'VIP', phone: '+91 98102 55411', city: 'New Delhi', vendorId: null, totalOrders: 1, totalSpent: 392350 },
   { id: 'usr-2', name: 'Arjun Malhotra', email: 'arjun.m@apexmalls.in', role: 'CUSTOMER', status: 'VIP', phone: '+91 98201 77882', city: 'Mumbai', vendorId: null, totalOrders: 1, totalSpent: 896800 }
 ];
@@ -196,4 +199,88 @@ export const DEMO_REVIEWS: Review[] = [
 
 export const DEMO_LOGS: AuditLog[] = [
   { id: 'log-1', actor: 'Shiv Admin', action: 'Initialized Aditya Decor MySQL preview workspace', category: 'system', createdAt: new Date().toISOString() }
+];
+
+export const DEMO_PAGE_CONTENT: PageContent = {
+  brandLogoLetter: 'A',
+  brandLogoUrl: '',
+  brandSubtext: 'Decor Containers',
+  navItems: [
+    { label: 'Spaces', href: '#categories', visible: true },
+    { label: 'Collection', href: '#catalog', visible: true },
+    { label: 'Promotions', href: '#promotions', visible: true },
+    { label: 'Custom Quote', href: '#quote', visible: true },
+    { label: 'Reviews', href: '#reviews', visible: true }
+  ],
+  heroEyebrow: 'Home • Mall • Office • Turnkey Delivery',
+  heroTitle: 'Spaces Reimagined in Architectural Steel.',
+  heroSubtitle: 'Turnkey decorative containers tailored for luxury homes, vibrant shopping malls, and modern office campuses — built to install in days.',
+  heroImage: '/assets/hero-container.jpg',
+  heroPrimaryCta: 'Explore Collection',
+  heroSecondaryCta: 'Request Custom Build',
+  heroStats: [
+    { value: '12+', label: 'Curated Designs' },
+    { value: '10–30d', label: 'Factory Install' },
+    { value: '15 Yr', label: 'Structural Warranty' },
+    { value: '4.9 / 5', label: 'Client Rating' }
+  ],
+  categoriesEyebrow: 'Browse by Environment',
+  categoriesTitle: 'Designed for Every Setting',
+  categoriesSubtitle: 'Engineered steel and timber containers crafted for homes, malls, and modern offices.',
+  catalogEyebrow: 'Direct Factory Storefront',
+  catalogTitle: 'Signature Container Catalog',
+  catalogSubtitle: 'Live pricing, active discounts, custom finishes, and optional upgrades.',
+  pillars: [
+    { title: 'Multi-Vendor Network', desc: 'Verified steelworks, timber ateliers & retail fabricators managed centrally.' },
+    { title: 'Turnkey Interiors', desc: 'Insulated walls, glazing, LEDs, and flooring arrive ready to drop & plug.' },
+    { title: 'Verified Quality & Pricing', desc: 'Transparent GST invoicing, live promotions, and role-based portal controls.' },
+    { title: 'End-to-End Tracking', desc: 'Follow orders from confirmation and fabrication through crane delivery.' }
+  ],
+  quoteEyebrow: 'Bespoke Architecture',
+  quoteTitle: 'Custom Mall Pavilions, Office Blocks & Villas',
+  quoteSubtitle: 'Submit your specs directly to our engineering desk for tailored pricing and 3D layout turnaround.',
+  quoteBullets: [
+    'Custom dimensions from 8 ft booths to stacked 40 ft suites',
+    'Branded mall facades, acoustic glazing & roller shutters',
+    'Corporate & multi-unit volume discounts'
+  ],
+  quoteButtonText: 'Submit Quote Request',
+  reviewsEyebrow: 'Client Stories',
+  reviewsTitle: 'Installed Across Homes, Malls & Campuses',
+  theme: {
+    accentColor: '#b8864b',
+    canvasColor: '#faf8f4',
+    inkColor: '#141618',
+    displayFont: 'Cormorant Garamond',
+    buttonRadius: 'pill'
+  }
+};
+
+export const DEMO_PROMOTIONS: Promotion[] = [
+  {
+    id: 'promo-1',
+    title: 'Grand Launch Retail Sale',
+    subtitle: 'Extra 15% off Mall Atrium Kiosks & Pop-Up Boutique Containers.',
+    bannerImage: '/assets/mall-container.jpg',
+    ctaText: 'Shop Mall Deals',
+    ctaLink: '#catalog',
+    discountPercent: 15,
+    categoryScope: 'mall',
+    couponCode: 'MALLPRO15',
+    active: true,
+    showBanner: true
+  },
+  {
+    id: 'promo-2',
+    title: 'Executive Campus Upgrade',
+    subtitle: 'Flat ₹50,000 off Office Acoustic Pods & Boardroom Suites above ₹3.5L.',
+    bannerImage: '/assets/office-container.jpg',
+    ctaText: 'Explore Office Pods',
+    ctaLink: '#catalog',
+    discountPercent: 10,
+    categoryScope: 'office',
+    couponCode: 'OFFICE50K',
+    active: true,
+    showBanner: true
+  }
 ];

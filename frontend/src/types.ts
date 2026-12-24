@@ -1,5 +1,5 @@
 export type CurrencyCode = 'INR' | 'USD' | 'EUR' | 'GBP';
-export type UserRole = 'ADMIN' | 'VENDOR' | 'CUSTOMER';
+export type UserRole = 'ADMIN' | 'DESIGNER' | 'VENDOR' | 'CUSTOMER';
 
 export interface StoreSetting {
   storeName: string;
@@ -197,6 +197,65 @@ export interface AuditLog {
   action: string;
   category: string;
   createdAt: string;
+}
+
+export interface NavMenuItem {
+  label: string;
+  href: string;
+  visible: boolean;
+}
+
+export interface PageTheme {
+  accentColor: string;
+  canvasColor: string;
+  inkColor: string;
+  displayFont: string;
+  buttonRadius: 'pill' | 'rounded' | 'sharp';
+}
+
+export interface PageContent {
+  brandLogoLetter: string;
+  brandLogoUrl: string;
+  brandSubtext: string;
+  navItems: NavMenuItem[];
+  heroEyebrow: string;
+  heroTitle: string;
+  heroSubtitle: string;
+  heroImage: string;
+  heroPrimaryCta: string;
+  heroSecondaryCta: string;
+  heroStats: Array<{ value: string; label: string }>;
+  categoriesEyebrow: string;
+  categoriesTitle: string;
+  categoriesSubtitle: string;
+  catalogEyebrow: string;
+  catalogTitle: string;
+  catalogSubtitle: string;
+  pillars: Array<{ title: string; desc: string }>;
+  quoteEyebrow: string;
+  quoteTitle: string;
+  quoteSubtitle: string;
+  quoteBullets: string[];
+  quoteButtonText: string;
+  reviewsEyebrow: string;
+  reviewsTitle: string;
+  theme: PageTheme;
+}
+
+export interface Promotion {
+  id: string;
+  title: string;
+  subtitle: string;
+  bannerImage: string;
+  ctaText: string;
+  ctaLink: string;
+  discountPercent: number;
+  categoryScope: string;
+  couponCode: string;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  active: boolean;
+  showBanner: boolean;
 }
 
 export interface CartItem {

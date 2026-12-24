@@ -15,6 +15,9 @@
 
 :root {
   --accent-dyn: #b8864b;
+  --canvas-dyn: #faf8f4;
+  --ink-dyn: #141618;
+  --font-display-dyn: "Cormorant Garamond", Georgia, serif;
 }
 
 html {
@@ -23,12 +26,12 @@ html {
 
 body {
   font-family: var(--font-sans);
-  background: #faf8f4;
-  color: #141618;
+  background: var(--canvas-dyn);
+  color: var(--ink-dyn);
 }
 
 .font-display {
-  font-family: var(--font-display);
+  font-family: var(--font-display-dyn);
 }
 
 @media print {

@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS `store_settings` (
   `taxRate` DECIMAL(5,2) NOT NULL DEFAULT 18.00,
   `shippingFee` DECIMAL(12,2) NOT NULL DEFAULT 12000.00,
   `freeShippingThreshold` DECIMAL(12,2) NOT NULL DEFAULT 250000.00,
-  `contactEmail` VARCHAR(191) NOT NULL DEFAULT 'hello@Aditya Decorstudio.in',
+  `contactEmail` VARCHAR(191) NOT NULL DEFAULT 'hello@adityadecor.in',
   `contactPhone` VARCHAR(40) NOT NULL DEFAULT '+91 98200 44120',
   `address` VARCHAR(255) NOT NULL DEFAULT 'Plot 14, Design District, Gurugram, Haryana 122002',
   `accentColor` VARCHAR(20) NOT NULL DEFAULT '#b8864b',
@@ -68,7 +68,7 @@ CREATE TABLE IF NOT EXISTS `users` (
   `name` VARCHAR(120) NOT NULL,
   `email` VARCHAR(180) NOT NULL,
   `passwordHash` VARCHAR(255) NOT NULL,
-  `role` ENUM('ADMIN','VENDOR','CUSTOMER') NOT NULL DEFAULT 'CUSTOMER',
+  `role` ENUM('ADMIN','DESIGNER','VENDOR','CUSTOMER') NOT NULL DEFAULT 'CUSTOMER',
   `status` ENUM('ACTIVE','VIP','BLOCKED') NOT NULL DEFAULT 'ACTIVE',
   `phone` VARCHAR(40) NOT NULL DEFAULT '',
   `city` VARCHAR(80) NOT NULL DEFAULT '',
@@ -242,4 +242,31 @@ CREATE TABLE IF NOT EXISTS `audit_logs` (
   PRIMARY KEY (`id`),
   KEY `audit_logs_createdAt_idx` (`createdAt`),
   CONSTRAINT `audit_logs_userId_fkey` FOREIGN KEY (`userId`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS `page_content` (
+  `id` VARCHAR(64) NOT NULL DEFAULT 'home',
+  `contentJson` JSON NOT NULL,
+  `updatedBy` VARCHAR(120) NOT NULL DEFAULT 'System',
+  `updatedAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS `promotions` (
+  `id` VARCHAR(64) NOT NULL,
+  `title` VARCHAR(160) NOT NULL,
+  `subtitle` VARCHAR(255) NOT NULL DEFAULT '',
+  `bannerImage` VARCHAR(500) NOT NULL DEFAULT '',
+  `ctaText` VARCHAR(60) NOT NULL DEFAULT 'Shop Offer',
+  `ctaLink` VARCHAR(200) NOT NULL DEFAULT '#catalog',
+  `discountPercent` DECIMAL(5,2) NOT NULL DEFAULT 0.00,
+  `categoryScope` VARCHAR(64) NOT NULL DEFAULT 'all',
+  `couponCode` VARCHAR(48) NOT NULL DEFAULT '',
+  `startsAt` DATETIME(3) NULL,
+  `endsAt` DATETIME(3) NULL,
+  `active` TINYINT(1) NOT NULL DEFAULT 1,
+  `showBanner` TINYINT(1) NOT NULL DEFAULT 1,
+  `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updatedAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`)
 ) ENGINE=InnoDB;

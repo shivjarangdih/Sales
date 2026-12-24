@@ -14,6 +14,7 @@ import { usersRouter } from './routes/users.js';
 import { quotesRouter } from './routes/quotes.js';
 import { reviewsRouter } from './routes/reviews.js';
 import { analyticsRouter } from './routes/analytics.js';
+import { promotionsRouter } from './routes/promotions.js';
 
 const app = express();
 
@@ -52,6 +53,7 @@ app.use('/api/users', usersRouter);
 app.use('/api/quotes', quotesRouter);
 app.use('/api/reviews', reviewsRouter);
 app.use('/api/analytics', analyticsRouter);
+app.use('/api/promotions', promotionsRouter);
 
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   console.error('[API Error]', err);
