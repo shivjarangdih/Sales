@@ -599,10 +599,10 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
   return (
     <div className="flex min-h-screen bg-[#f4f2ee]">
       {/* Mobile Sidebar Backdrop */}
-      {sidebarOpen && <div className="fixed inset-0 z-30 bg-black/50 lg:hidden" onClick={() => setSidebarOpen(false)} />}
+      {sidebarOpen && <div className="fixed inset-0 z-30 bg-black/50 md:hidden" onClick={() => setSidebarOpen(false)} />}
 
-      {/* Left Sidebar with Grouped Collapsible Sub-Menus */}
-      <aside className={`fixed inset-y-0 left-0 z-40 flex w-[268px] shrink-0 flex-col bg-[#111315] text-[#c4c9cf] transition-transform lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 no-print ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+      {/* Left Sidebar with Grouped Collapsible Sub-Menus (always visible at md: 768px+!) */}
+      <aside className={`fixed inset-y-0 left-0 z-40 flex w-[252px] shrink-0 flex-col bg-[#111315] text-[#c4c9cf] transition-transform md:sticky md:top-0 md:h-screen md:translate-x-0 no-print ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="flex items-center justify-between border-b border-white/10 px-4 py-4 text-white">
           <div className="flex items-center gap-2.5">
             <div className="grid h-9 w-9 place-items-center rounded-lg border border-[#e4c192]/35 bg-[#1c1f22] font-display text-lg font-bold text-[#e4c192]">A</div>
@@ -611,7 +611,7 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
               <span className="text-[10px] uppercase tracking-widest text-[#e4c192]">{isVendor ? 'Vendor Menu' : 'Admin Menu'}</span>
             </div>
           </div>
-          <button onClick={() => setSidebarOpen(false)} className="rounded p-1 hover:bg-white/10 lg:hidden"><X className="h-4 w-4" /></button>
+          <button onClick={() => setSidebarOpen(false)} className="rounded p-1 hover:bg-white/10 md:hidden"><X className="h-4 w-4" /></button>
         </div>
 
         <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-1">
@@ -682,7 +682,7 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-[#e5dfd5] bg-white px-5 py-3.5 no-print">
           <div className="flex items-center gap-3">
-            <button onClick={() => setSidebarOpen(true)} className="rounded-lg border border-[#e5dfd5] p-2 lg:hidden"><Menu className="h-4 w-4" /></button>
+            <button onClick={() => setSidebarOpen(true)} className="rounded-lg border border-[#e5dfd5] p-2 md:hidden"><Menu className="h-4 w-4" /></button>
             <div>
               <h1 className="font-display text-2xl font-bold capitalize leading-tight">{view.replace(/-/g, ' ')}</h1>
               <p className="flex items-center gap-1.5 text-[11px] font-medium text-[#2e6b4f]">

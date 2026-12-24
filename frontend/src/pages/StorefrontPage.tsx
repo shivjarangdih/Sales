@@ -144,14 +144,16 @@ export default function StorefrontPage() {
             {visibleNav.map((item) => (
               <a key={item.href + item.label} href={item.href} className="hover:opacity-75 whitespace-nowrap">{item.label}</a>
             ))}
-            <button onClick={() => setTrackOpen(true)} className="hover:opacity-75 cursor-pointer whitespace-nowrap">Track Order</button>
+            {user && (
+              <button onClick={() => setTrackOpen(true)} className="hover:opacity-75 cursor-pointer whitespace-nowrap">Track Order</button>
+            )}
           </nav>
 
           <div className="flex shrink-0 items-center gap-1.5">
             <select
               value={settings.currency}
               onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-              className="hidden rounded-full border border-[#e5dfd5] bg-white px-2 py-1 text-[11px] font-semibold xl:block"
+              className="hidden h-8 min-w-[82px] whitespace-nowrap rounded-full border border-[#e5dfd5] bg-white px-2.5 text-[11px] font-semibold xl:block"
               aria-label="Currency"
             >
               <option value="INR">INR ₹</option><option value="USD">USD $</option><option value="EUR">EUR €</option><option value="GBP">GBP £</option>
@@ -204,7 +206,7 @@ export default function StorefrontPage() {
           <div className="border-t border-[#e5dfd5] bg-white px-4 py-3 space-y-2 xl:hidden">
             <div className="flex flex-wrap gap-3 text-sm font-medium text-[#4e5358]">
               {visibleNav.map((item) => (<a key={item.href + item.label} href={item.href} onClick={() => setMobileMenu(false)}>{item.label}</a>))}
-              <button onClick={() => { setMobileMenu(false); setTrackOpen(true); }}>Track Order</button>
+              {user && <button onClick={() => { setMobileMenu(false); setTrackOpen(true); }}>Track Order</button>}
             </div>
             {!user && (
               <div className="flex flex-wrap gap-2 border-t border-[#efeae1] pt-2.5">
@@ -411,10 +413,15 @@ export default function StorefrontPage() {
           </div>
           <div className="flex flex-wrap items-center gap-5 text-xs">
             <a href="#contact" className="hover:text-[#e4c192]">Contact Us</a>
-            <button onClick={() => setAccountModal({ open: true, mode: 'login' })} className="hover:text-[#e4c192] cursor-pointer">Login</button>
-            <button onClick={() => setAccountModal({ open: true, mode: 'register' })} className="hover:text-[#e4c192] cursor-pointer">Sign Up</button>
-            <button onClick={() => setAccountModal({ open: true, mode: 'vendor' })} className="hover:text-[#e4c192] cursor-pointer">Vendor Portal</button>
-            <button onClick={() => setTrackOpen(true)} className="hover:text-[#e4c192] cursor-pointer">Track Order</button>
+            {!user ? (
+              <>
+                <button onClick={() => setAccountModal({ open: true, mode: 'login' })} className="hover:text-[#e4c192] cursor-pointer">Login</button>
+                <button onClick={() => setAccountModal({ open: true, mode: 'register' })} className="hover:text-[#e4c192] cursor-pointer">Sign Up</button>
+                <button onClick={() => setAccountModal({ open: true, mode: 'vendor' })} className="hover:text-[#e4c192] cursor-pointer">Vendor Portal</button>
+              </>
+            ) : (
+              <button onClick={() => setTrackOpen(true)} className="hover:text-[#e4c192] cursor-pointer">Track Order</button>
+            )}
             <span className="text-[#ded8ce]/60">{settings.footerNote}</span>
           </div>
         </div>
