@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ShoppingCart, Heart, User as UserIcon, Search, Store, X,
-  Tag, Check, Palette, Menu, Phone, Mail, MapPin, Send
+  Tag, Check, Palette, Menu, Phone, Mail, MapPin, Send, LayoutDashboard, ChevronDown
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { formatDate, formatMoney, getEffectivePrice } from '../lib/format';
@@ -150,14 +150,17 @@ export default function StorefrontPage() {
           </nav>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            <select
-              value={settings.currency}
-              onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-              className="hidden h-8 min-w-[82px] whitespace-nowrap rounded-full border border-[#e5dfd5] bg-white px-2.5 text-[11px] font-semibold xl:block"
-              aria-label="Currency"
-            >
-              <option value="INR">INR ₹</option><option value="USD">USD $</option><option value="EUR">EUR €</option><option value="GBP">GBP £</option>
-            </select>
+            <div className="relative hidden xl:block">
+              <select
+                value={settings.currency}
+                onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
+                className="h-8 appearance-none whitespace-nowrap rounded-full border border-[#e5dfd5] bg-white pl-3 pr-7 text-[11px] font-semibold outline-none cursor-pointer"
+                aria-label="Currency"
+              >
+                <option value="INR">INR ₹</option><option value="USD">USD $</option><option value="EUR">EUR €</option><option value="GBP">GBP £</option>
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-2.5 top-2.5 h-3 w-3 text-[#7a7f84]" />
+            </div>
 
             <button onClick={() => setWishOpen(true)} className="relative grid h-8 w-8 place-items-center rounded-full border border-[#e5dfd5] bg-white hover:border-[#b8864b] cursor-pointer" aria-label="Wishlist">
               <Heart className="h-3.5 w-3.5" />
@@ -171,6 +174,11 @@ export default function StorefrontPage() {
 
             {user ? (
               <div className="flex items-center gap-1.5">
+                {user.role === 'ADMIN' && (
+                  <Link to="/admin" className={`hidden items-center gap-1 ${btnRadiusCls} bg-[#141618] px-3 py-1.5 text-xs font-semibold text-white sm:inline-flex whitespace-nowrap`}>
+                    <LayoutDashboard className="h-3.5 w-3.5" /> Admin Console
+                  </Link>
+                )}
                 {user.role === 'VENDOR' && (
                   <Link to="/vendor" className={`hidden items-center gap-1 ${btnRadiusCls} bg-[#141618] px-3 py-1.5 text-xs font-semibold text-white sm:inline-flex whitespace-nowrap`}>
                     <Store className="h-3.5 w-3.5" /> Vendor Portal
