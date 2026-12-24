@@ -61,8 +61,8 @@ interface StoreContextValue {
 
 const StoreContext = createContext<StoreContextValue | null>(null);
 
-const CART_KEY = 'moducraft_v2_cart';
-const WISH_KEY = 'moducraft_v2_wish';
+const CART_KEY = 'aditya_decor_v2_cart';
+const WISH_KEY = 'aditya_decor_v2_wish';
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
@@ -230,8 +230,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
     const clean = email.trim().toLowerCase();
     const demoPass: Record<string, string> = {
-      'admin@moducraft.in': 'admin123',
-      'vendor@moducraft.in': 'vendor123',
+      'admin@Aditya Decor.in': 'admin123',
+      'vendor@Aditya Decor.in': 'vendor123',
       'priya@example.com': 'user123'
     };
     const match = DEMO_USERS.find((u) => u.email.toLowerCase() === clean);

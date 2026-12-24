@@ -10,7 +10,7 @@ async function main() {
     update: {},
     create: {
       id: 1,
-      storeName: 'ModuCraft Studio',
+      storeName: 'Aditya Decor',
       tagline: 'Architectural Decoration Containers for Homes, Malls & Offices',
       announcement: 'Grand Launch Offer: Use code WELCOME10 for 10% off your first container order • Free delivery above ₹2,50,000',
       showAnnouncement: true,
@@ -18,7 +18,7 @@ async function main() {
       taxRate: 18,
       shippingFee: 12000,
       freeShippingThreshold: 250000,
-      contactEmail: 'hello@moducraftstudio.in',
+      contactEmail: 'hello@Aditya Decorstudio.in',
       contactPhone: '+91 98200 44120',
       address: 'Plot 14, Design District, Gurugram, Haryana 122002',
       accentColor: '#b8864b',
@@ -26,7 +26,7 @@ async function main() {
       globalDiscountPercent: 0,
       heroTitle: 'Spaces Reimagined in Architectural Steel.',
       heroSubtitle: 'Turnkey decorative containers tailored for luxury homes, vibrant shopping malls, and modern office campuses — built to install in days.',
-      footerNote: '© 2026 ModuCraft Studio. Engineered for timeless spaces.'
+      footerNote: '© 2026 Aditya Decor. Engineered for timeless spaces.'
     }
   });
 
@@ -55,8 +55,8 @@ async function main() {
   const userHash = await bcrypt.hash('user123', 10);
 
   const users = [
-    { id: 'usr-admin', name: 'Shiv Admin', email: 'admin@moducraft.in', passwordHash: adminHash, role: 'ADMIN' as const, status: 'ACTIVE' as const, phone: '+91 98200 44120', city: 'Gurugram' },
-    { id: 'usr-vendor', name: 'Rajesh Kulkarni', email: 'vendor@moducraft.in', passwordHash: vendorHash, role: 'VENDOR' as const, status: 'ACTIVE' as const, phone: '+91 98111 22345', city: 'Pune', vendorId: 'vnd-1' },
+    { id: 'usr-admin', name: 'Shiv Admin', email: 'admin@Aditya Decor.in', passwordHash: adminHash, role: 'ADMIN' as const, status: 'ACTIVE' as const, phone: '+91 98200 44120', city: 'Gurugram' },
+    { id: 'usr-vendor', name: 'Rajesh Kulkarni', email: 'vendor@Aditya Decor.in', passwordHash: vendorHash, role: 'VENDOR' as const, status: 'ACTIVE' as const, phone: '+91 98111 22345', city: 'Pune', vendorId: 'vnd-1' },
     { id: 'usr-1', name: 'Priya Sharma', email: 'priya@example.com', passwordHash: userHash, role: 'CUSTOMER' as const, status: 'VIP' as const, phone: '+91 98102 55411', city: 'New Delhi', totalOrders: 1, totalSpent: 392350 },
     { id: 'usr-2', name: 'Arjun Malhotra', email: 'arjun.m@apexmalls.in', passwordHash: userHash, role: 'CUSTOMER' as const, status: 'VIP' as const, phone: '+91 98201 77882', city: 'Mumbai', totalOrders: 1, totalSpent: 896800 }
   ];
@@ -152,7 +152,7 @@ async function main() {
       leadTime: '5–7 days', warranty: '3 Years', image: '/assets/garden-pavilion.jpg',
       colorsJson: [{ name: 'Matte Black', hex: '#1e1f22' }, { name: 'Brushed Gold', hex: '#b89457' }],
       addonsJson: [{ id: 'ad-water', name: 'Timer Drip Pump Kit', price: 6500 }],
-      description: 'Clip-on modular green wall compatible with all ModuCraft containers for live plants or preserved moss.',
+      description: 'Clip-on modular green wall compatible with all Aditya Decor containers for live plants or preserved moss.',
       highlightsJson: ['Tool-free magnetic bracket', 'Concealed water catch tray', 'UV & moisture resistant']
     }
   ];
@@ -216,7 +216,7 @@ async function main() {
     });
   }
 
-  console.log('Seed completed successfully for ModuCraft Studio (MySQL).');
+  console.log('Seed completed successfully for Aditya Decor (MySQL).');
 }
 
 main()

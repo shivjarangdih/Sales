@@ -47,7 +47,7 @@ export default function AdminPage() {
   } = useStore();
 
   const [tab, setTab] = useState<TabId>('dashboard');
-  const [loginEmail, setLoginEmail] = useState('admin@moducraft.in');
+  const [loginEmail, setLoginEmail] = useState('admin@Aditya Decor.in');
   const [loginPass, setLoginPass] = useState('admin123');
   const [loginBusy, setLoginBusy] = useState(false);
 
@@ -141,7 +141,7 @@ export default function AdminPage() {
       <div className="grid min-h-screen place-items-center bg-[#111315] p-6">
         <div className="w-full max-w-md rounded-2xl bg-white p-8 shadow-2xl">
           <div className="mb-5 flex items-center gap-3">
-            <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#141618] font-display text-xl font-bold text-[#e4c192]">M</div>
+            <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#141618] font-display text-xl font-bold text-[#e4c192]">A</div>
             <div>
               <p className="font-bold leading-tight">{settings.storeName}</p>
               <p className="text-[11px] uppercase tracking-widest text-[#7a7f84]">React + MySQL Console</p>
@@ -159,8 +159,8 @@ export default function AdminPage() {
           <div className="mt-4 rounded-xl border border-[#e2d1b6] bg-[#f5ecdf] p-3 text-xs">
             <strong>Demo Credentials:</strong>
             <div className="mt-2 flex flex-wrap gap-2">
-              <button onClick={() => { setLoginEmail('admin@moducraft.in'); setLoginPass('admin123'); }} className="rounded-lg border border-[#b8864b] bg-white px-2.5 py-1 font-semibold">Fill Admin</button>
-              <button onClick={() => { setLoginEmail('vendor@moducraft.in'); setLoginPass('vendor123'); }} className="rounded-lg border border-[#b8864b] bg-white px-2.5 py-1 font-semibold">Fill Vendor</button>
+              <button onClick={() => { setLoginEmail('admin@Aditya Decor.in'); setLoginPass('admin123'); }} className="rounded-lg border border-[#b8864b] bg-white px-2.5 py-1 font-semibold">Fill Admin</button>
+              <button onClick={() => { setLoginEmail('vendor@Aditya Decor.in'); setLoginPass('vendor123'); }} className="rounded-lg border border-[#b8864b] bg-white px-2.5 py-1 font-semibold">Fill Vendor</button>
               <Link to="/" className="ml-auto self-center font-semibold text-[#926632] hover:underline">← Storefront</Link>
             </div>
           </div>
@@ -382,7 +382,7 @@ export default function AdminPage() {
       {/* Sidebar */}
       <aside className="flex flex-col bg-[#111315] text-[#b9bec4] no-print">
         <div className="flex items-center gap-2.5 border-b border-white/10 p-5 text-white">
-          <div className="grid h-9 w-9 place-items-center rounded-lg bg-[#1c1f22] font-display text-lg font-bold text-[#e4c192] border border-[#e4c192]/30">M</div>
+          <div className="grid h-9 w-9 place-items-center rounded-lg bg-[#1c1f22] font-display text-lg font-bold text-[#e4c192] border border-[#e4c192]/30">A</div>
           <div className="leading-tight">
             <strong className="block font-display text-lg">{settings.storeName}</strong>
             <span className="text-[10px] uppercase tracking-widest text-[#e4c192]">{isVendor ? 'Vendor Portal' : 'Admin Console'}</span>
@@ -491,7 +491,7 @@ export default function AdminPage() {
                   onClick={() => exportCsv(adminProducts, [
                     { label: 'SKU', get: (p) => p.sku }, { label: 'Name', get: (p) => p.name },
                     { label: 'Category', get: (p) => p.categoryId }, { label: 'Price', get: (p) => p.price }, { label: 'Stock', get: (p) => p.stock }
-                  ], 'moducraft-products.csv')}
+                  ], 'Aditya Decor-products.csv')}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-[#e5dfd5] px-3 py-1.5 text-xs font-semibold hover:bg-[#f2eee7]"
                 >
                   <Download className="h-3.5 w-3.5" /> Export CSV

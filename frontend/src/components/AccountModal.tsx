@@ -80,8 +80,8 @@ export default function AccountModal({ open, onClose }: { open: boolean; onClose
                   <strong>Demo quick-fill:</strong>
                   <div className="mt-2 flex gap-1.5">
                     <button type="button" onClick={() => { setEmail('priya@example.com'); setPassword('user123'); }} className="rounded-full border border-[#b8864b] bg-white px-2.5 py-1 font-semibold">Customer</button>
-                    <button type="button" onClick={() => { setEmail('vendor@moducraft.in'); setPassword('vendor123'); }} className="rounded-full border border-[#b8864b] bg-white px-2.5 py-1 font-semibold">Vendor</button>
-                    <button type="button" onClick={() => { setEmail('admin@moducraft.in'); setPassword('admin123'); }} className="rounded-full border border-[#b8864b] bg-white px-2.5 py-1 font-semibold">Admin</button>
+                    <button type="button" onClick={() => { setEmail('vendor@Aditya Decor.in'); setPassword('vendor123'); }} className="rounded-full border border-[#b8864b] bg-white px-2.5 py-1 font-semibold">Vendor</button>
+                    <button type="button" onClick={() => { setEmail('admin@Aditya Decor.in'); setPassword('admin123'); }} className="rounded-full border border-[#b8864b] bg-white px-2.5 py-1 font-semibold">Admin</button>
                   </div>
                 </div>
               )}

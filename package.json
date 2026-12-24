@@ -1,8 +1,8 @@
 {
-  "name": "moducraft-sales-monorepo",
+  "name": "aditya-decor-sales-monorepo",
   "private": true,
   "version": "2.0.0",
-  "description": "ModuCraft Studio — React + Vite + TypeScript + Tailwind CSS storefront & Admin Console with Node/Express + Prisma + MySQL backend",
+  "description": "Aditya Decor — React + Vite + TypeScript + Tailwind CSS storefront & Admin Console with Node/Express + Prisma + MySQL backend",
   "scripts": {
     "install:all": "npm --prefix backend install && npm --prefix frontend install",
     "dev:backend": "npm --prefix backend run dev",

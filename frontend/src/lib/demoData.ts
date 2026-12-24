@@ -13,7 +13,7 @@ import type {
 } from '../types';
 
 export const DEMO_SETTINGS: StoreSetting = {
-  storeName: 'ModuCraft Studio',
+  storeName: 'Aditya Decor',
   tagline: 'Architectural Decoration Containers for Homes, Malls & Offices',
   announcement: 'Grand Launch Offer: Use code WELCOME10 for 10% off your first container order • Free delivery above ₹2,50,000',
   showAnnouncement: true,
@@ -21,7 +21,7 @@ export const DEMO_SETTINGS: StoreSetting = {
   taxRate: 18,
   shippingFee: 12000,
   freeShippingThreshold: 250000,
-  contactEmail: 'hello@moducraftstudio.in',
+  contactEmail: 'hello@Aditya Decorstudio.in',
   contactPhone: '+91 98200 44120',
   address: 'Plot 14, Design District, Gurugram, Haryana 122002',
   accentColor: '#b8864b',
@@ -29,7 +29,7 @@ export const DEMO_SETTINGS: StoreSetting = {
   globalDiscountPercent: 0,
   heroTitle: 'Spaces Reimagined in Architectural Steel.',
   heroSubtitle: 'Turnkey decorative containers tailored for luxury homes, vibrant shopping malls, and modern office campuses — built to install in days.',
-  footerNote: '© 2026 ModuCraft Studio. Engineered for timeless spaces.'
+  footerNote: '© 2026 Aditya Decor. Engineered for timeless spaces.'
 };
 
 export const DEMO_CATEGORIES: Category[] = [
@@ -143,7 +143,7 @@ export const DEMO_PRODUCTS: Product[] = [
     leadTime: '5–7 days', warranty: '3 Years', image: '/assets/garden-pavilion.jpg',
     colors: [{ name: 'Matte Black', hex: '#1e1f22' }, { name: 'Brushed Gold', hex: '#b89457' }],
     addons: [{ id: 'ad-water', name: 'Timer Drip Pump Kit', price: 6500 }],
-    description: 'Clip-on modular green wall compatible with any ModuCraft container interior or exterior facade.',
+    description: 'Clip-on modular green wall compatible with any Aditya Decor container interior or exterior facade.',
     highlights: ['Tool-free magnetic bracket', 'Concealed water catch tray', 'UV & moisture resistant']
   }
 ];
@@ -155,8 +155,8 @@ export const DEMO_COUPONS: Coupon[] = [
 ];
 
 export const DEMO_USERS: User[] = [
-  { id: 'usr-admin', name: 'Shiv Admin', email: 'admin@moducraft.in', role: 'ADMIN', status: 'ACTIVE', phone: '+91 98200 44120', city: 'Gurugram', vendorId: null, totalOrders: 0, totalSpent: 0 },
-  { id: 'usr-vendor', name: 'Rajesh Kulkarni', email: 'vendor@moducraft.in', role: 'VENDOR', status: 'ACTIVE', phone: '+91 98111 22345', city: 'Pune', vendorId: 'vnd-1', totalOrders: 0, totalSpent: 0 },
+  { id: 'usr-admin', name: 'Shiv Admin', email: 'admin@Aditya Decor.in', role: 'ADMIN', status: 'ACTIVE', phone: '+91 98200 44120', city: 'Gurugram', vendorId: null, totalOrders: 0, totalSpent: 0 },
+  { id: 'usr-vendor', name: 'Rajesh Kulkarni', email: 'vendor@Aditya Decor.in', role: 'VENDOR', status: 'ACTIVE', phone: '+91 98111 22345', city: 'Pune', vendorId: 'vnd-1', totalOrders: 0, totalSpent: 0 },
   { id: 'usr-1', name: 'Priya Sharma', email: 'priya@example.com', role: 'CUSTOMER', status: 'VIP', phone: '+91 98102 55411', city: 'New Delhi', vendorId: null, totalOrders: 1, totalSpent: 392350 },
   { id: 'usr-2', name: 'Arjun Malhotra', email: 'arjun.m@apexmalls.in', role: 'CUSTOMER', status: 'VIP', phone: '+91 98201 77882', city: 'Mumbai', vendorId: null, totalOrders: 1, totalSpent: 896800 }
 ];
@@ -195,5 +195,5 @@ export const DEMO_REVIEWS: Review[] = [
 ];
 
 export const DEMO_LOGS: AuditLog[] = [
-  { id: 'log-1', actor: 'Shiv Admin', action: 'Initialized ModuCraft Studio MySQL preview workspace', category: 'system', createdAt: new Date().toISOString() }
+  { id: 'log-1', actor: 'Shiv Admin', action: 'Initialized Aditya Decor MySQL preview workspace', category: 'system', createdAt: new Date().toISOString() }
 ];

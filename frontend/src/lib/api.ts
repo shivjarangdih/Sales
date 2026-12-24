@@ -1,5 +1,5 @@
 const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
-const TOKEN_KEY = 'moducraft_jwt_token';
+const TOKEN_KEY = 'aditya_decor_jwt_token';
 
 export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);

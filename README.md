@@ -1,4 +1,4 @@
-# ModuCraft Studio — Modern Stack (React + Vite + TypeScript + Tailwind CSS + MySQL)
+# Aditya Decor — Modern Stack (React + Vite + TypeScript + Tailwind CSS + MySQL)
 
 Full-stack e-commerce storefront and Admin/Vendor management console for **Home, Mall & Office Decoration Containers**.
 
@@ -18,7 +18,7 @@ npm run install:all
 ### 2. Configure MySQL environment
 Copy `.env.example` to `backend/.env` and set your MySQL connection string:
 ```env
-DATABASE_URL="mysql://root:password@127.0.0.1:3306/moducraft_sales"
+DATABASE_URL="mysql://root:password@127.0.0.1:3306/aditya_decor_sales"
 JWT_SECRET="your-long-random-secret"
 PORT=4000
 FRONTEND_URL="http://localhost:5173"
@@ -49,7 +49,7 @@ When merging `modern-app` into `main`, update your Cloudflare Pages build settin
 - **Root directory:** `frontend` *(or leave root and set Build command to `npm --prefix frontend run build`)*
 - **Build command:** `npm run build`
 - **Build output directory:** `dist` *(or `frontend/dist` if building from repo root)*
-- **Environment variable:** `VITE_API_URL` = your deployed backend URL (e.g. `https://moducraft-api.up.railway.app`)
+- **Environment variable:** `VITE_API_URL` = your deployed backend URL (e.g. `https://aditya-decor-api.up.railway.app`)
 
 > If `VITE_API_URL` is not set yet, the frontend automatically runs in **Preview Mode** using sample data so the Cloudflare Pages preview deploys and renders cleanly right away.
 
@@ -60,8 +60,8 @@ Deploy `/backend` with `backend/Dockerfile`, attach a managed **MySQL 8** databa
 
 | Role | Email | Password |
 | :--- | :--- | :--- |
-| **Admin** | `admin@moducraft.in` | `admin123` |
-| **Vendor** | `vendor@moducraft.in` | `vendor123` |
+| **Admin** | `admin@Aditya Decor.in` | `admin123` |
+| **Vendor** | `vendor@Aditya Decor.in` | `vendor123` |
 | **Customer** | `priya@example.com` | `user123` |
 
 *(Security: passwords are stored as `bcryptjs` hashes in MySQL; order totals, discounts, coupons, taxes, and stock decrements execute server-side inside a Prisma `$transaction`; Vendor endpoints are scoped strictly to the authenticated vendor's products, orders, and POs.)*

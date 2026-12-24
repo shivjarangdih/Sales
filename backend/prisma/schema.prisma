@@ -73,7 +73,7 @@ enum ReviewStatus {
 
 model StoreSetting {
   id                    Int      @id @default(1)
-  storeName             String   @default("ModuCraft Studio")
+  storeName             String   @default("Aditya Decor")
   tagline               String   @default("Architectural Decoration Containers for Homes, Malls & Offices")
   announcement          String   @db.Text
   showAnnouncement      Boolean  @default(true)
@@ -81,7 +81,7 @@ model StoreSetting {
   taxRate               Decimal  @default(18.00) @db.Decimal(5, 2)
   shippingFee           Decimal  @default(12000.00) @db.Decimal(12, 2)
   freeShippingThreshold Decimal  @default(250000.00) @db.Decimal(12, 2)
-  contactEmail          String   @default("hello@moducraftstudio.in")
+  contactEmail          String   @default("hello@Aditya Decorstudio.in")
   contactPhone          String   @default("+91 98200 44120")
   address               String   @default("Plot 14, Design District, Gurugram, Haryana 122002")
   accentColor           String   @default("#b8864b")
@@ -89,7 +89,7 @@ model StoreSetting {
   globalDiscountPercent Decimal  @default(0.00) @db.Decimal(5, 2)
   heroTitle             String   @default("Spaces Reimagined in Architectural Steel.")
   heroSubtitle          String   @db.Text
-  footerNote            String   @default("© 2026 ModuCraft Studio. Engineered for timeless spaces.")
+  footerNote            String   @default("© 2026 Aditya Decor. Engineered for timeless spaces.")
   updatedAt             DateTime @updatedAt
 
   @@map("store_settings")

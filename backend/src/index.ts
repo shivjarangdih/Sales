@@ -59,5 +59,5 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
 });
 
 app.listen(env.port, () => {
-  console.log(`ModuCraft API server listening on http://localhost:${env.port} (${env.nodeEnv})`);
+  console.log(`Aditya Decor API server listening on http://localhost:${env.port} (${env.nodeEnv})`);
 });

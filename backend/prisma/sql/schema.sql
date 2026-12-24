@@ -1,13 +1,13 @@
--- ModuCraft Studio — Standalone MySQL 8.0+ Schema
+-- Aditya Decor — Standalone MySQL 8.0+ Schema
 -- Use this file directly in phpMyAdmin / MySQL Workbench / cPanel if you are not running `prisma db push`.
 
-CREATE DATABASE IF NOT EXISTS `moducraft_sales`
+CREATE DATABASE IF NOT EXISTS `aditya_decor_sales`
   CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-USE `moducraft_sales`;
+USE `aditya_decor_sales`;
 
 CREATE TABLE IF NOT EXISTS `store_settings` (
   `id` INT NOT NULL DEFAULT 1,
-  `storeName` VARCHAR(191) NOT NULL DEFAULT 'ModuCraft Studio',
+  `storeName` VARCHAR(191) NOT NULL DEFAULT 'Aditya Decor',
   `tagline` VARCHAR(255) NOT NULL DEFAULT 'Architectural Decoration Containers for Homes, Malls & Offices',
   `announcement` TEXT NOT NULL,
   `showAnnouncement` TINYINT(1) NOT NULL DEFAULT 1,
@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS `store_settings` (
   `taxRate` DECIMAL(5,2) NOT NULL DEFAULT 18.00,
   `shippingFee` DECIMAL(12,2) NOT NULL DEFAULT 12000.00,
   `freeShippingThreshold` DECIMAL(12,2) NOT NULL DEFAULT 250000.00,
-  `contactEmail` VARCHAR(191) NOT NULL DEFAULT 'hello@moducraftstudio.in',
+  `contactEmail` VARCHAR(191) NOT NULL DEFAULT 'hello@Aditya Decorstudio.in',
   `contactPhone` VARCHAR(40) NOT NULL DEFAULT '+91 98200 44120',
   `address` VARCHAR(255) NOT NULL DEFAULT 'Plot 14, Design District, Gurugram, Haryana 122002',
   `accentColor` VARCHAR(20) NOT NULL DEFAULT '#b8864b',
@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS `store_settings` (
   `globalDiscountPercent` DECIMAL(5,2) NOT NULL DEFAULT 0.00,
   `heroTitle` VARCHAR(255) NOT NULL DEFAULT 'Spaces Reimagined in Architectural Steel.',
   `heroSubtitle` TEXT NOT NULL,
-  `footerNote` VARCHAR(255) NOT NULL DEFAULT '© 2026 ModuCraft Studio. Engineered for timeless spaces.',
+  `footerNote` VARCHAR(255) NOT NULL DEFAULT '© 2026 Aditya Decor. Engineered for timeless spaces.',
   `updatedAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB;

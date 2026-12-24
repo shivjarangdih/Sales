@@ -81,7 +81,7 @@ export default function StorefrontPage() {
       <header className="sticky top-0 z-40 border-b border-[#e5dfd5] bg-[#faf8f4]/90 backdrop-blur-md">
         <div className="mx-auto flex h-[74px] max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
           <a href="#top" className="flex items-center gap-2.5">
-            <div className="grid h-10 w-10 place-items-center rounded-xl border border-[#e4c192]/40 bg-[#141618] font-display text-xl font-bold text-[#e4c192]">M</div>
+            <div className="grid h-10 w-10 place-items-center rounded-xl border border-[#e4c192]/40 bg-[#141618] font-display text-xl font-bold text-[#e4c192]">A</div>
             <div className="leading-tight">
               <span className="block font-display text-2xl font-bold">{settings.storeName}</span>
               <span className="block text-[10px] uppercase tracking-[0.14em] text-[#7a7f84]">Decor Containers</span>
