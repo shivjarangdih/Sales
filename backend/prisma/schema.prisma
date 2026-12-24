@@ -72,6 +72,18 @@ enum ReviewStatus {
   HIDDEN
 }
 
+enum ContactStatus {
+  NEW
+  IN_PROGRESS
+  RESOLVED
+}
+
+enum VendorQuoteStatus {
+  PENDING
+  APPROVED
+  DENIED
+}
+
 model StoreSetting {
   id                    Int      @id @default(1)
   storeName             String   @default("Aditya Decor")
@@ -354,4 +366,45 @@ model Promotion {
   updatedAt       DateTime  @updatedAt
 
   @@map("promotions")
+}
+
+model ContactQuery {
+  id        String        @id @default(cuid())
+  name      String        @db.VarChar(120)
+  email     String        @db.VarChar(180)
+  phone     String        @default("") @db.VarChar(40)
+  subject   String        @default("General Inquiry") @db.VarChar(160)
+  message   String        @db.Text
+  status    ContactStatus @default(NEW)
+  adminNote String        @default("") @db.Text
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@index([status])
+  @@map("contact_queries")
+}
+
+model VendorQuote {
+  id          String            @id @default(cuid())
+  quoteNumber String            @unique @db.VarChar(40)
+  vendorId    String
+  vendorName  String            @db.VarChar(150)
+  productId   String?
+  productName String            @db.VarChar(180)
+  categoryId  String            @default("home") @db.VarChar(64)
+  size        String            @default("20 ft") @db.VarChar(60)
+  image       String            @default("/assets/home-container.jpg") @db.Text
+  description String            @default("") @db.Text
+  unitPrice   Decimal           @db.Decimal(12, 2)
+  proposedQty Int               @default(1)
+  approvedQty Int               @default(0)
+  notes       String            @default("") @db.Text
+  status      VendorQuoteStatus @default(PENDING)
+  adminNote   String            @default("") @db.Text
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  @@index([vendorId])
+  @@index([status])
+  @@map("vendor_quotes")
 }

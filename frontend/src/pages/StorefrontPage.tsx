@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ShoppingCart, Heart, User as UserIcon, Search, Store, X,
-  Building2, ShieldCheck, Truck, Sparkles, Tag, Check, Palette, Menu
+  Tag, Check, Palette, Menu, Phone, Mail, MapPin, Send
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { formatDate, formatMoney, getEffectivePrice } from '../lib/format';
@@ -16,8 +16,9 @@ import AccountModal, { type AccountTabMode } from '../components/AccountModal';
 
 export default function StorefrontPage() {
   const {
-    settings, pageContent, promotions, categories, products, coupons, reviews,
-    user, cart, wishlist, demoMode, setCurrency, addToCart, toggleWishlist, toast, setLocalReviews
+    settings, pageContent, categories, products, coupons, reviews,
+    user, cart, wishlist, demoMode, setCurrency, addToCart, toggleWishlist,
+    toast, setLocalReviews, setLocalContacts
   } = useStore();
 
   const [activeCat, setActiveCat] = useState('all');
@@ -37,6 +38,7 @@ export default function StorefrontPage() {
   const [preCoupon, setPreCoupon] = useState('');
 
   const [quote, setQuote] = useState({ name: '', phone: '', email: '', spaceType: 'home', size: '', budget: '', message: '' });
+  const [contact, setContact] = useState({ name: '', email: '', phone: '', subject: '', message: '' });
   const [revForm, setRevForm] = useState({ productId: products[0]?.id || '', author: user?.name || '', rating: 5, comment: '' });
 
   const btnRadiusCls = pageContent.theme?.buttonRadius === 'sharp' ? 'rounded-md' : pageContent.theme?.buttonRadius === 'rounded' ? 'rounded-xl' : 'rounded-full';
@@ -63,14 +65,33 @@ export default function StorefrontPage() {
   const submitQuote = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      if (!demoMode) {
-        await apiRequest('/api/quotes', { method: 'POST', body: JSON.stringify(quote) });
-      }
-      toast('Custom quote request submitted! Our desk will respond shortly.', 'success');
+      if (!demoMode) await apiRequest('/api/quotes', { method: 'POST', body: JSON.stringify(quote) });
+      toast('Custom quote request submitted! Our team will respond shortly.', 'success');
       setQuote({ name: '', phone: '', email: '', spaceType: 'home', size: '', budget: '', message: '' });
-    } catch (err: any) {
-      toast(err.message, 'error');
-    }
+    } catch (err: any) { toast(err.message, 'error'); }
+  };
+
+  const submitContact = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      if (!demoMode) {
+        await apiRequest('/api/contacts', { method: 'POST', body: JSON.stringify(contact) });
+      } else {
+        setLocalContacts((prev) => [{
+          id: `cnt-${Date.now()}`,
+          name: contact.name.trim(),
+          email: contact.email.trim(),
+          phone: contact.phone.trim(),
+          subject: contact.subject.trim() || 'General Inquiry',
+          message: contact.message.trim(),
+          status: 'NEW',
+          adminNote: '',
+          createdAt: new Date().toISOString()
+        }, ...prev]);
+      }
+      toast('Message sent! Admin received your inquiry in real time.', 'success');
+      setContact({ name: '', email: '', phone: '', subject: '', message: '' });
+    } catch (err: any) { toast(err.message, 'error'); }
   };
 
   const submitReview = async (e: React.FormEvent) => {
@@ -81,27 +102,18 @@ export default function StorefrontPage() {
         await apiRequest('/api/reviews', { method: 'POST', body: JSON.stringify(payload) });
       } else {
         setLocalReviews((prev) => [{
-          id: `rev-${Date.now()}`,
-          productId: payload.productId,
-          author: payload.author,
-          rating: Number(payload.rating),
-          comment: payload.comment,
-          status: 'PENDING',
-          createdAt: new Date().toISOString()
+          id: `rev-${Date.now()}`, productId: payload.productId, author: payload.author,
+          rating: Number(payload.rating), comment: payload.comment, status: 'PENDING', createdAt: new Date().toISOString()
         }, ...prev]);
       }
-      toast('Review submitted for moderation!', 'success');
+      toast('Review submitted for approval!', 'success');
       setReviewOpen(false);
       setRevForm({ productId: products[0]?.id || '', author: user?.name || '', rating: 5, comment: '' });
-    } catch (err: any) {
-      toast(err.message, 'error');
-    }
+    } catch (err: any) { toast(err.message, 'error'); }
   };
 
   const cartQty = cart.reduce((s, i) => s + i.qty, 0);
   const visibleNav = (pageContent.navItems || []).filter((n) => n.visible !== false);
-  const activePromos = (promotions || []).filter((pr) => pr.active && pr.showBanner);
-  const pillarIcons = [Building2, Sparkles, ShieldCheck, Truck];
 
   return (
     <div className="min-h-screen" style={{ background: 'var(--canvas-dyn)', color: 'var(--ink-dyn)' }}>
@@ -111,10 +123,10 @@ export default function StorefrontPage() {
         </div>
       )}
 
-      {/* Navbar — NO Admin button! Clean Login, Sign Up & Vendor Login */}
-      <header className="sticky top-0 z-40 border-b border-[#e5dfd5] backdrop-blur-md" style={{ background: 'color-mix(in srgb, var(--canvas-dyn) 92%, transparent)' }}>
+      {/* Navbar — Clean Storefront links + Login, Sign Up, Vendor Login */}
+      <header className="sticky top-0 z-40 border-b border-[#e5dfd5] backdrop-blur-md" style={{ background: 'color-mix(in srgb, var(--canvas-dyn) 94%, transparent)' }}>
         <div className="mx-auto flex h-[74px] max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
-          <a href="#top" className="flex shrink-0 items-center gap-2.5">
+          <a href="#catalog" className="flex shrink-0 items-center gap-2.5">
             {pageContent.brandLogoUrl ? (
               <img src={pageContent.brandLogoUrl} alt={settings.storeName} className="h-10 w-10 rounded-xl object-cover border border-[#e5dfd5]" />
             ) : (
@@ -142,10 +154,7 @@ export default function StorefrontPage() {
               className="hidden rounded-full border border-[#e5dfd5] bg-white px-2.5 py-1.5 text-xs font-semibold md:block"
               aria-label="Currency"
             >
-              <option value="INR">INR ₹</option>
-              <option value="USD">USD $</option>
-              <option value="EUR">EUR €</option>
-              <option value="GBP">GBP £</option>
+              <option value="INR">INR ₹</option><option value="USD">USD $</option><option value="EUR">EUR €</option><option value="GBP">GBP £</option>
             </select>
 
             <button onClick={() => setWishOpen(true)} className="relative grid h-9 w-9 place-items-center rounded-full border border-[#e5dfd5] bg-white hover:border-[#b8864b] cursor-pointer" aria-label="Wishlist">
@@ -170,33 +179,16 @@ export default function StorefrontPage() {
                     <Palette className="h-3.5 w-3.5" /> Edit Pages
                   </Link>
                 )}
-                <button
-                  onClick={() => setAccountModal({ open: true, mode: 'login' })}
-                  className={`inline-flex items-center gap-1.5 ${btnRadiusCls} border border-[#e5dfd5] bg-white px-3 py-1.5 text-xs font-semibold hover:border-[#141618] cursor-pointer`}
-                >
+                <button onClick={() => setAccountModal({ open: true, mode: 'login' })} className={`inline-flex items-center gap-1.5 ${btnRadiusCls} border border-[#e5dfd5] bg-white px-3 py-1.5 text-xs font-semibold hover:border-[#141618] cursor-pointer`}>
                   <UserIcon className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">{user.name.split(' ')[0]}</span>
                 </button>
               </div>
             ) : (
               <div className="hidden items-center gap-1.5 sm:flex">
-                <button
-                  onClick={() => setAccountModal({ open: true, mode: 'login' })}
-                  className={`${btnRadiusCls} border border-[#e5dfd5] bg-white px-3.5 py-1.5 text-xs font-semibold hover:border-[#141618] cursor-pointer`}
-                >
-                  Login
-                </button>
-                <button
-                  onClick={() => setAccountModal({ open: true, mode: 'register' })}
-                  className={`${btnRadiusCls} px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer`}
-                  style={{ background: accent }}
-                >
-                  Sign Up
-                </button>
-                <button
-                  onClick={() => setAccountModal({ open: true, mode: 'vendor' })}
-                  className={`inline-flex items-center gap-1 ${btnRadiusCls} border border-[#141618] bg-[#141618] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 cursor-pointer`}
-                >
+                <button onClick={() => setAccountModal({ open: true, mode: 'login' })} className={`${btnRadiusCls} border border-[#e5dfd5] bg-white px-3.5 py-1.5 text-xs font-semibold hover:border-[#141618] cursor-pointer`}>Login</button>
+                <button onClick={() => setAccountModal({ open: true, mode: 'register' })} className={`${btnRadiusCls} px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer`} style={{ background: accent }}>Sign Up</button>
+                <button onClick={() => setAccountModal({ open: true, mode: 'vendor' })} className={`inline-flex items-center gap-1 ${btnRadiusCls} border border-[#141618] bg-[#141618] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 cursor-pointer`}>
                   <Store className="h-3.5 w-3.5" /> Vendor Login
                 </button>
               </div>
@@ -208,13 +200,10 @@ export default function StorefrontPage() {
           </div>
         </div>
 
-        {/* Mobile Drawer Menu */}
         {mobileMenu && (
           <div className="border-t border-[#e5dfd5] bg-white px-4 py-3 space-y-2 lg:hidden">
             <div className="flex flex-wrap gap-3 text-sm font-medium text-[#4e5358]">
-              {visibleNav.map((item) => (
-                <a key={item.href + item.label} href={item.href} onClick={() => setMobileMenu(false)}>{item.label}</a>
-              ))}
+              {visibleNav.map((item) => (<a key={item.href + item.label} href={item.href} onClick={() => setMobileMenu(false)}>{item.label}</a>))}
               <button onClick={() => { setMobileMenu(false); setTrackOpen(true); }}>Track Order</button>
             </div>
             {!user && (
@@ -228,107 +217,13 @@ export default function StorefrontPage() {
         )}
       </header>
 
-      {/* Hero — 100% Editable by Website Designer */}
-      <section id="top" className="relative flex min-h-[560px] items-end overflow-hidden bg-[#141618]">
-        <img src={pageContent.heroImage || '/assets/hero-container.jpg'} alt={pageContent.heroTitle} className="absolute inset-0 h-full w-full object-cover brightness-75" />
-        <div className="absolute inset-0 bg-gradient-to-tr from-[#101214]/90 via-[#101214]/45 to-transparent" />
-        <div className="relative z-10 mx-auto grid w-full max-w-7xl gap-8 px-4 pb-16 pt-24 text-white sm:px-6 lg:grid-cols-[1.35fr_0.65fr] lg:items-end">
-          <div>
-            <span className="mb-4 inline-flex items-center gap-2 rounded-full border border-[#e4c192]/40 bg-black/40 px-3.5 py-1 text-[11px] uppercase tracking-[0.16em] text-[#e4c192]">
-              {pageContent.heroEyebrow}
-            </span>
-            <h1 className="font-display text-5xl font-semibold leading-[1.03] sm:text-6xl lg:text-7xl max-w-[14ch]">{pageContent.heroTitle}</h1>
-            <p className="mt-4 max-w-[52ch] text-base text-[#f7f2ea]/85">{pageContent.heroSubtitle}</p>
-            <div className="mt-7 flex flex-wrap gap-3">
-              <a href="#catalog" className={`${btnRadiusCls} px-6 py-3 text-sm font-semibold text-white transition hover:opacity-90`} style={{ background: accent }}>{pageContent.heroPrimaryCta}</a>
-              <a href="#quote" className={`${btnRadiusCls} border border-white/35 bg-white/15 px-6 py-3 text-sm font-semibold text-white backdrop-blur hover:bg-white/25 transition`}>{pageContent.heroSecondaryCta}</a>
-              <button onClick={() => setTrackOpen(true)} className={`${btnRadiusCls} border border-white/35 bg-white/15 px-6 py-3 text-sm font-semibold text-white backdrop-blur hover:bg-white/25 transition cursor-pointer`}>Track Order</button>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-4 rounded-2xl border border-white/15 bg-black/55 p-5 backdrop-blur-md">
-            {(pageContent.heroStats || []).map((st, idx) => (
-              <div key={idx}>
-                <strong className="block font-display text-3xl text-[#e4c192]">{idx === 0 ? `${products.filter((p) => p.status === 'ACTIVE').length}+` : st.value}</strong>
-                <span className="text-xs text-white/80">{st.label}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Active Promotions Strip */}
-      {activePromos.length > 0 && (
-        <section id="promotions" className="mx-auto max-w-7xl px-4 pt-12 sm:px-6">
-          <div className="grid gap-4 md:grid-cols-2">
-            {activePromos.map((pr) => (
-              <div key={pr.id} className="group relative overflow-hidden rounded-2xl bg-[#141618] text-white shadow-md min-h-[190px] flex items-end">
-                {pr.bannerImage && <img src={pr.bannerImage} alt={pr.title} className="absolute inset-0 h-full w-full object-cover opacity-60 transition duration-500 group-hover:scale-105" />}
-                <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/55 to-transparent" />
-                <div className="relative z-10 p-6">
-                  {pr.discountPercent > 0 && (
-                    <span className="inline-block rounded-full bg-red-600 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider mb-2">
-                      Up to {pr.discountPercent}% Off
-                    </span>
-                  )}
-                  <h3 className="font-display text-3xl font-semibold">{pr.title}</h3>
-                  <p className="mt-1 max-w-md text-xs text-white/85">{pr.subtitle}</p>
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <button
-                      onClick={() => {
-                        if (pr.categoryScope && pr.categoryScope !== 'all') setActiveCat(pr.categoryScope);
-                        if (pr.couponCode) { setPreCoupon(pr.couponCode); toast(`Coupon ${pr.couponCode} selected!`, 'success'); }
-                        document.getElementById('catalog')?.scrollIntoView({ behavior: 'smooth' });
-                      }}
-                      className={`${btnRadiusCls} px-4 py-1.5 text-xs font-semibold text-white cursor-pointer`}
-                      style={{ background: accent }}
-                    >
-                      {pr.ctaText}
-                    </button>
-                    {pr.couponCode && <code className="rounded-full border border-white/35 bg-black/40 px-3 py-1 text-[11px] font-bold">{pr.couponCode}</code>}
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Categories */}
-      <section id="categories" className="mx-auto max-w-7xl px-4 py-16 sm:px-6">
-        <p className="text-xs font-bold uppercase tracking-[0.16em]" style={{ color: accent }}>{pageContent.categoriesEyebrow}</p>
-        <h2 className="mt-1 font-display text-4xl font-semibold sm:text-5xl">{pageContent.categoriesTitle}</h2>
-        <p className="mt-2 max-w-2xl text-sm text-[#4e5358]">{pageContent.categoriesSubtitle}</p>
-        <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          {categories.filter((c) => c.active).map((cat) => {
-            const count = products.filter((p) => p.categoryId === cat.id && p.status === 'ACTIVE').length;
-            const disc = Math.max(cat.discountPercent, settings.globalDiscountPercent);
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => { setActiveCat(cat.id); document.getElementById('catalog')?.scrollIntoView({ behavior: 'smooth' }); }}
-                className="group relative min-h-[280px] overflow-hidden rounded-2xl bg-[#141618] text-left shadow-sm transition hover:-translate-y-1 hover:shadow-xl cursor-pointer"
-              >
-                <img src={cat.image} alt={cat.name} className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105" />
-                {disc > 0 && <span className="absolute left-3 top-3 rounded-full px-2.5 py-1 text-[11px] font-bold text-white" style={{ background: accent }}>Extra {disc}% Off</span>}
-                <div className="absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-black/85 via-black/20 to-transparent p-5 text-white">
-                  <h3 className="font-display text-3xl font-semibold">{cat.name}</h3>
-                  <p className="mt-1 text-xs text-white/80">{cat.description}</p>
-                  <span className="mt-2.5 text-xs font-semibold text-[#e4c192]">{count} Designs →</span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Catalog */}
-      <section id="catalog" className="border-y border-[#e5dfd5] bg-[#f2eee7] py-16">
+      {/* Starts DIRECTLY at Direct Factory Storefront (all hero/banner/category sections above deleted) */}
+      <section id="catalog" className="border-b border-[#e5dfd5] bg-[#f2eee7] py-10">
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.16em]" style={{ color: accent }}>{pageContent.catalogEyebrow}</p>
-              <h2 className="mt-1 font-display text-4xl font-semibold sm:text-5xl">{pageContent.catalogTitle}</h2>
+              <h1 className="mt-1 font-display text-4xl font-semibold sm:text-5xl">{pageContent.catalogTitle}</h1>
               <p className="mt-1 text-sm text-[#4e5358]">{pageContent.catalogSubtitle}</p>
             </div>
             {settings.globalDiscountPercent > 0 && (
@@ -423,24 +318,8 @@ export default function StorefrontPage() {
         </div>
       </section>
 
-      {/* Value Pillars */}
-      <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6">
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          {(pageContent.pillars || []).map((pl, idx) => {
-            const Icon = pillarIcons[idx % pillarIcons.length];
-            return (
-              <div key={idx} className="rounded-2xl border border-[#e5dfd5] bg-white p-6">
-                <div className="mb-4 grid h-11 w-11 place-items-center rounded-xl bg-[#f5ecdf]" style={{ color: accent }}><Icon className="h-5 w-5" /></div>
-                <h4 className="font-bold">{pl.title}</h4>
-                <p className="mt-1.5 text-sm text-[#4e5358]">{pl.desc}</p>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Quote */}
-      <section id="quote" className="mx-auto max-w-7xl px-4 pb-16 sm:px-6">
+      {/* Custom Quote */}
+      <section id="quote" className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
         <div className="grid gap-10 rounded-3xl p-8 text-[#f4efe6] shadow-2xl lg:grid-cols-[0.9fr_1.1fr] lg:p-12" style={{ background: 'var(--ink-dyn)' }}>
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#e4c192]">{pageContent.quoteEyebrow}</p>
@@ -474,7 +353,7 @@ export default function StorefrontPage() {
       </section>
 
       {/* Reviews */}
-      <section id="reviews" className="mx-auto max-w-7xl px-4 pb-20 sm:px-6">
+      <section id="reviews" className="mx-auto max-w-7xl px-4 pb-14 sm:px-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.16em]" style={{ color: accent }}>{pageContent.reviewsEyebrow}</p>
@@ -482,7 +361,7 @@ export default function StorefrontPage() {
           </div>
           <button onClick={() => setReviewOpen(true)} className={`${btnRadiusCls} border border-[#e5dfd5] bg-white px-4 py-2 text-xs font-semibold hover:border-[#141618] cursor-pointer`}>Write a Review</button>
         </div>
-        <div className="mt-7 grid gap-5 md:grid-cols-3">
+        <div className="mt-6 grid gap-5 md:grid-cols-3">
           {reviews.filter((r) => r.status === 'APPROVED').slice(0, 6).map((r) => (
             <div key={r.id} className="flex flex-col rounded-2xl border border-[#e5dfd5] bg-white p-6">
               <div className="text-amber-500">{'★'.repeat(r.rating)}</div>
@@ -493,15 +372,46 @@ export default function StorefrontPage() {
         </div>
       </section>
 
-      {/* Footer — Clean customer/vendor links only, NO Admin button */}
-      <footer className="bg-[#111315] py-12 text-[#ded8ce]">
+      {/* Contact / Reach Us Section at bottom of visitor page */}
+      <section id="contact" className="border-t border-[#e5dfd5] bg-white py-14">
+        <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-[0.85fr_1.15fr]">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.16em]" style={{ color: accent }}>Contact & Reach Us</p>
+            <h2 className="mt-1 font-display text-4xl font-semibold">Have a Question? Talk to Our Team</h2>
+            <p className="mt-2 text-sm text-[#4e5358]">Send us your inquiry about home, mall, or office decoration containers, pricing, delivery, or vendor partnerships. Messages reach Admin instantly.</p>
+            <div className="mt-6 space-y-3 text-sm text-[#4e5358]">
+              <p className="flex items-center gap-2.5"><Phone className="h-4 w-4 shrink-0" style={{ color: accent }} /> {settings.contactPhone}</p>
+              <p className="flex items-center gap-2.5"><Mail className="h-4 w-4 shrink-0" style={{ color: accent }} /> {settings.contactEmail}</p>
+              <p className="flex items-center gap-2.5"><MapPin className="h-4 w-4 shrink-0" style={{ color: accent }} /> {settings.address}</p>
+            </div>
+          </div>
+          <form onSubmit={submitContact} className="grid gap-3 rounded-2xl border border-[#e5dfd5] bg-[#faf8f4] p-6">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <input required value={contact.name} onChange={(e) => setContact({ ...contact, name: e.target.value })} placeholder="Your Name *" className="rounded-xl border border-[#e5dfd5] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#b8864b]" />
+              <input required type="email" value={contact.email} onChange={(e) => setContact({ ...contact, email: e.target.value })} placeholder="Email Address *" className="rounded-xl border border-[#e5dfd5] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#b8864b]" />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <input value={contact.phone} onChange={(e) => setContact({ ...contact, phone: e.target.value })} placeholder="Phone / WhatsApp" className="rounded-xl border border-[#e5dfd5] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#b8864b]" />
+              <input required value={contact.subject} onChange={(e) => setContact({ ...contact, subject: e.target.value })} placeholder="Subject *" className="rounded-xl border border-[#e5dfd5] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#b8864b]" />
+            </div>
+            <textarea required rows={3} value={contact.message} onChange={(e) => setContact({ ...contact, message: e.target.value })} placeholder="Write your message or question..." className="rounded-xl border border-[#e5dfd5] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#b8864b]" />
+            <button type="submit" className={`inline-flex items-center justify-center gap-2 ${btnRadiusCls} py-3 text-sm font-semibold text-white cursor-pointer`} style={{ background: accent }}>
+              <Send className="h-4 w-4" /> Send Message
+            </button>
+          </form>
+        </div>
+      </section>
+
+      {/* Footer */}
+      <footer className="bg-[#111315] py-10 text-[#ded8ce]">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-6 px-4 sm:px-6">
           <div>
             <p className="font-display text-2xl font-bold text-white">{settings.storeName}</p>
             <p className="text-xs text-[#ded8ce]/70">{settings.address} • {settings.contactEmail} • {settings.contactPhone}</p>
           </div>
           <div className="flex flex-wrap items-center gap-5 text-xs">
-            <button onClick={() => setAccountModal({ open: true, mode: 'login' })} className="hover:text-[#e4c192] cursor-pointer">Customer Login</button>
+            <a href="#contact" className="hover:text-[#e4c192]">Contact Us</a>
+            <button onClick={() => setAccountModal({ open: true, mode: 'login' })} className="hover:text-[#e4c192] cursor-pointer">Login</button>
             <button onClick={() => setAccountModal({ open: true, mode: 'register' })} className="hover:text-[#e4c192] cursor-pointer">Sign Up</button>
             <button onClick={() => setAccountModal({ open: true, mode: 'vendor' })} className="hover:text-[#e4c192] cursor-pointer">Vendor Portal</button>
             <button onClick={() => setTrackOpen(true)} className="hover:text-[#e4c192] cursor-pointer">Track Order</button>

@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS `store_settings` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB;
 
+
 CREATE TABLE IF NOT EXISTS `categories` (
   `id` VARCHAR(64) NOT NULL,
   `name` VARCHAR(120) NOT NULL,
@@ -252,6 +253,7 @@ CREATE TABLE IF NOT EXISTS `page_content` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB;
 
+
 CREATE TABLE IF NOT EXISTS `promotions` (
   `id` VARCHAR(64) NOT NULL,
   `title` VARCHAR(160) NOT NULL,
@@ -269,4 +271,45 @@ CREATE TABLE IF NOT EXISTS `promotions` (
   `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   `updatedAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   PRIMARY KEY (`id`)
+) ENGINE=InnoDB;
+
+
+CREATE TABLE IF NOT EXISTS `contact_queries` (
+  `id` VARCHAR(64) NOT NULL,
+  `name` VARCHAR(120) NOT NULL,
+  `email` VARCHAR(180) NOT NULL,
+  `phone` VARCHAR(40) NOT NULL DEFAULT '',
+  `subject` VARCHAR(160) NOT NULL DEFAULT 'General Inquiry',
+  `message` TEXT NOT NULL,
+  `status` ENUM('NEW','IN_PROGRESS','RESOLVED') NOT NULL DEFAULT 'NEW',
+  `adminNote` TEXT NOT NULL,
+  `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updatedAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  KEY `contact_queries_status_idx` (`status`)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS `vendor_quotes` (
+  `id` VARCHAR(64) NOT NULL,
+  `quoteNumber` VARCHAR(40) NOT NULL,
+  `vendorId` VARCHAR(64) NOT NULL,
+  `vendorName` VARCHAR(150) NOT NULL,
+  `productId` VARCHAR(64) NULL,
+  `productName` VARCHAR(180) NOT NULL,
+  `categoryId` VARCHAR(64) NOT NULL DEFAULT 'home',
+  `size` VARCHAR(60) NOT NULL DEFAULT '20 ft',
+  `image` TEXT NOT NULL,
+  `description` TEXT NOT NULL,
+  `unitPrice` DECIMAL(12,2) NOT NULL,
+  `proposedQty` INT NOT NULL DEFAULT 1,
+  `approvedQty` INT NOT NULL DEFAULT 0,
+  `notes` TEXT NOT NULL,
+  `status` ENUM('PENDING','APPROVED','DENIED') NOT NULL DEFAULT 'PENDING',
+  `adminNote` TEXT NOT NULL,
+  `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updatedAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `vendor_quotes_quoteNumber_key` (`quoteNumber`),
+  KEY `vendor_quotes_vendorId_idx` (`vendorId`),
+  KEY `vendor_quotes_status_idx` (`status`)
 ) ENGINE=InnoDB;

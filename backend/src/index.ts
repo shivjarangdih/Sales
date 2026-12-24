@@ -15,6 +15,8 @@ import { quotesRouter } from './routes/quotes.js';
 import { reviewsRouter } from './routes/reviews.js';
 import { analyticsRouter } from './routes/analytics.js';
 import { promotionsRouter } from './routes/promotions.js';
+import { contactsRouter } from './routes/contacts.js';
+import { vendorQuotesRouter } from './routes/vendorQuotes.js';
 
 const app = express();
 
@@ -54,6 +56,8 @@ app.use('/api/quotes', quotesRouter);
 app.use('/api/reviews', reviewsRouter);
 app.use('/api/analytics', analyticsRouter);
 app.use('/api/promotions', promotionsRouter);
+app.use('/api/contacts', contactsRouter);
+app.use('/api/vendor-quotes', vendorQuotesRouter);
 
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   console.error('[API Error]', err);

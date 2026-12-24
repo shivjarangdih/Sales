@@ -103,3 +103,23 @@ authRouter.get('/me', requireAuth, async (req, res) => {
   }
   res.json({ ...user, totalSpent: Number(user.totalSpent) });
 });
+
+authRouter.patch('/change-password', requireAuth, async (req, res) => {
+  const schema = z.object({
+    currentPassword: z.string().min(1),
+    newPassword: z.string().min(6).max(100)
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'New password must be at least 6 characters.' });
+    return;
+  }
+  const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
+  if (!user) { res.status(404).json({ error: 'User not found.' }); return; }
+  const ok = await bcrypt.compare(parsed.data.currentPassword, user.passwordHash);
+  if (!ok) { res.status(401).json({ error: 'Current password is incorrect.' }); return; }
+  const passwordHash = await bcrypt.hash(parsed.data.newPassword, 10);
+  await prisma.user.update({ where: { id: user.id }, data: { passwordHash } });
+  await logAudit({ userId: user.id, actor: user.name, action: 'Changed own account password', category: 'users' });
+  res.json({ ok: true });
+});

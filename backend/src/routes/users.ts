@@ -50,6 +50,7 @@ usersRouter.post('/', async (req, res) => {
 usersRouter.patch('/:id', async (req, res) => {
   const schema = z.object({
     name: z.string().min(2).optional(),
+    email: z.string().email().optional(),
     role: z.enum(['ADMIN', 'DESIGNER', 'VENDOR', 'CUSTOMER']).optional(),
     status: z.enum(['ACTIVE', 'VIP', 'BLOCKED']).optional(),
     phone: z.string().optional(),

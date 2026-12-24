@@ -1,6 +1,7 @@
 import type {
   AuditLog,
   Category,
+  ContactQuery,
   Coupon,
   Order,
   PageContent,
@@ -11,7 +12,8 @@ import type {
   Review,
   StoreSetting,
   User,
-  Vendor
+  Vendor,
+  VendorQuote
 } from '../types';
 
 export const DEMO_SETTINGS: StoreSetting = {
@@ -206,11 +208,10 @@ export const DEMO_PAGE_CONTENT: PageContent = {
   brandLogoUrl: '',
   brandSubtext: 'Decor Containers',
   navItems: [
-    { label: 'Spaces', href: '#categories', visible: true },
-    { label: 'Collection', href: '#catalog', visible: true },
-    { label: 'Promotions', href: '#promotions', visible: true },
+    { label: 'Storefront', href: '#catalog', visible: true },
     { label: 'Custom Quote', href: '#quote', visible: true },
-    { label: 'Reviews', href: '#reviews', visible: true }
+    { label: 'Reviews', href: '#reviews', visible: true },
+    { label: 'Contact Us', href: '#contact', visible: true }
   ],
   heroEyebrow: 'Home • Mall • Office • Turnkey Delivery',
   heroTitle: 'Spaces Reimagined in Architectural Steel.',
@@ -282,5 +283,71 @@ export const DEMO_PROMOTIONS: Promotion[] = [
     couponCode: 'OFFICE50K',
     active: true,
     showBanner: true
+  }
+];
+
+export const DEMO_CONTACTS: ContactQuery[] = [
+  {
+    id: 'cnt-1',
+    name: 'Vikash Gupta',
+    email: 'vikash@guptahomes.in',
+    phone: '+91 98101 22449',
+    subject: 'Delivery timeline for 20ft Garden Studio',
+    message: 'Can you deliver to Noida Sector 150 within 2 weeks? Need pricing with solar option.',
+    status: 'NEW',
+    adminNote: '',
+    createdAt: new Date(Date.now() - 2 * 86400000).toISOString()
+  },
+  {
+    id: 'cnt-2',
+    name: 'Sneha Joshi',
+    email: 'sneha@citymall.in',
+    phone: '+91 98200 77812',
+    subject: 'Bulk Mall Kiosks',
+    message: 'We need 6 matching coffee & retail kiosks for our upcoming atrium wing.',
+    status: 'IN_PROGRESS',
+    adminNote: 'Shared catalog PDF and bulk discount sheet.',
+    createdAt: new Date(Date.now() - 5 * 86400000).toISOString()
+  }
+];
+
+export const DEMO_VENDOR_QUOTES: VendorQuote[] = [
+  {
+    id: 'vq-1',
+    quoteNumber: 'VQ-2026-101',
+    vendorId: 'vnd-1',
+    vendorName: 'Aether Steelworks',
+    productId: 'prd-3',
+    productName: 'Nexus Acoustic Office Pod',
+    categoryId: 'office',
+    size: '20 ft',
+    image: '/assets/office-container.jpg',
+    description: 'Bulk supply batch with upgraded acoustic slats.',
+    unitPrice: 265000,
+    proposedQty: 10,
+    approvedQty: 0,
+    notes: 'Discounted bulk batch price valid for 15 days. Ready to dispatch.',
+    status: 'PENDING',
+    adminNote: '',
+    createdAt: new Date(Date.now() - 1 * 86400000).toISOString()
+  },
+  {
+    id: 'vq-2',
+    quoteNumber: 'VQ-2026-102',
+    vendorId: 'vnd-2',
+    vendorName: 'Timberline Modular',
+    productId: null,
+    productName: 'Teakwood Villa Cabana Pod',
+    categoryId: 'home',
+    size: '20 ft',
+    image: '/assets/garden-pavilion.jpg',
+    description: 'Weather-sealed Burma teak exterior cladding with sliding louver roof.',
+    unitPrice: 228000,
+    proposedQty: 6,
+    approvedQty: 0,
+    notes: 'New seasonal home decor container design.',
+    status: 'PENDING',
+    adminNote: '',
+    createdAt: new Date(Date.now() - 3 * 86400000).toISOString()
   }
 ];

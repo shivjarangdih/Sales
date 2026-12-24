@@ -258,6 +258,38 @@ export interface Promotion {
   showBanner: boolean;
 }
 
+export interface ContactQuery {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  subject: string;
+  message: string;
+  status: 'NEW' | 'IN_PROGRESS' | 'RESOLVED';
+  adminNote: string;
+  createdAt: string;
+}
+
+export interface VendorQuote {
+  id: string;
+  quoteNumber: string;
+  vendorId: string;
+  vendorName: string;
+  productId?: string | null;
+  productName: string;
+  categoryId: string;
+  size: string;
+  image: string;
+  description: string;
+  unitPrice: number;
+  proposedQty: number;
+  approvedQty: number;
+  notes: string;
+  status: 'PENDING' | 'APPROVED' | 'DENIED';
+  adminNote: string;
+  createdAt: string;
+}
+
 export interface CartItem {
   key: string;
   productId: string;

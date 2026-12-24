@@ -1,7 +1,8 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import type {
   CartItem,
   Category,
+  ContactQuery,
   Coupon,
   CurrencyCode,
   Order,
@@ -10,11 +11,14 @@ import type {
   Promotion,
   Review,
   StoreSetting,
-  User
+  User,
+  Vendor,
+  VendorQuote
 } from '../types';
 import { apiRequest, getToken, setToken, isApiConfigured } from '../lib/api';
 import {
   DEMO_CATEGORIES,
+  DEMO_CONTACTS,
   DEMO_COUPONS,
   DEMO_ORDERS,
   DEMO_PAGE_CONTENT,
@@ -22,7 +26,9 @@ import {
   DEMO_PROMOTIONS,
   DEMO_REVIEWS,
   DEMO_SETTINGS,
-  DEMO_USERS
+  DEMO_USERS,
+  DEMO_VENDORS,
+  DEMO_VENDOR_QUOTES
 } from '../lib/demoData';
 
 interface ToastItem {
@@ -30,6 +36,8 @@ interface ToastItem {
   msg: string;
   type: 'info' | 'success' | 'error';
 }
+
+type StoredUser = User & { password?: string };
 
 interface StoreContextValue {
   loading: boolean;
@@ -41,6 +49,10 @@ interface StoreContextValue {
   products: Product[];
   coupons: Coupon[];
   reviews: Review[];
+  vendors: Vendor[];
+  contacts: ContactQuery[];
+  vendorQuotes: VendorQuote[];
+  localUsers: StoredUser[];
   user: User | null;
   cart: CartItem[];
   wishlist: string[];
@@ -53,7 +65,7 @@ interface StoreContextValue {
   removeFromCart: (key: string) => void;
   clearCart: () => void;
   toggleWishlist: (productId: string) => void;
-  login: (email: string, password: string, expectedRole?: 'VENDOR' | 'ADMIN' | 'DESIGNER' | 'CUSTOMER') => Promise<User>;
+  login: (email: string, password: string) => Promise<User>;
   register: (payload: { name: string; email: string; password: string; phone?: string; city?: string }) => Promise<User>;
   logout: () => void;
   refreshStore: () => Promise<void>;
@@ -65,6 +77,11 @@ interface StoreContextValue {
   setLocalCoupons: React.Dispatch<React.SetStateAction<Coupon[]>>;
   setLocalReviews: React.Dispatch<React.SetStateAction<Review[]>>;
   setLocalPromotions: React.Dispatch<React.SetStateAction<Promotion[]>>;
+  setLocalVendors: React.Dispatch<React.SetStateAction<Vendor[]>>;
+  setLocalContacts: React.Dispatch<React.SetStateAction<ContactQuery[]>>;
+  setLocalVendorQuotes: React.Dispatch<React.SetStateAction<VendorQuote[]>>;
+  setLocalUsers: React.Dispatch<React.SetStateAction<StoredUser[]>>;
+  setLocalOrders: React.Dispatch<React.SetStateAction<Order[]>>;
   resetDemoDatabase: () => void;
 }
 
@@ -72,7 +89,21 @@ const StoreContext = createContext<StoreContextValue | null>(null);
 
 const CART_KEY = 'aditya_decor_v2_cart';
 const WISH_KEY = 'aditya_decor_v2_wish';
-const DB_KEY = 'aditya_decor_shared_db_v3';
+const DB_KEY = 'aditya_decor_shared_db_v4';
+const RT_CHANNEL = 'aditya_decor_realtime_v4';
+
+const DEFAULT_PASSWORDS: Record<string, string> = {
+  'admin@adityadecor.in': 'admin123',
+  'designer@adityadecor.in': 'designer123',
+  'vendor@adityadecor.in': 'vendor123',
+  'priya@example.com': 'user123',
+  'arjun.m@apexmalls.in': 'user123'
+};
+
+const SEEDED_USERS: StoredUser[] = DEMO_USERS.map((u) => ({
+  ...u,
+  password: DEFAULT_PASSWORDS[u.email.toLowerCase()] || 'user123'
+}));
 
 function loadLocal<T>(key: string, fallback: T): T {
   try {
@@ -95,6 +126,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [products, setProducts] = useState<Product[]>(() => loadLocal('products', DEMO_PRODUCTS));
   const [coupons, setCoupons] = useState<Coupon[]>(() => loadLocal('coupons', DEMO_COUPONS));
   const [reviews, setReviews] = useState<Review[]>(() => loadLocal('reviews', DEMO_REVIEWS));
+  const [vendors, setVendors] = useState<Vendor[]>(() => loadLocal('vendors', DEMO_VENDORS));
+  const [contacts, setContacts] = useState<ContactQuery[]>(() => loadLocal('contacts', DEMO_CONTACTS));
+  const [vendorQuotes, setVendorQuotes] = useState<VendorQuote[]>(() => loadLocal('vendorQuotes', DEMO_VENDOR_QUOTES));
+  const [localUsers, setLocalUsers] = useState<StoredUser[]>(() => loadLocal('users', SEEDED_USERS));
   const [demoOrders, setDemoOrders] = useState<Order[]>(() => loadLocal('orders', DEMO_ORDERS));
   const [user, setUser] = useState<User | null>(() => {
     try {
@@ -113,17 +148,65 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     try { return JSON.parse(localStorage.getItem(WISH_KEY) || '[]'); } catch { return []; }
   });
 
-  // Persist local shared DB so Admin/Designer/Vendor edits show immediately to customers on refresh
+  const applyingRemote = useRef(false);
+  const channelRef = useRef<BroadcastChannel | null>(null);
+
+  const applySnapshot = useCallback((parsed: any) => {
+    applyingRemote.current = true;
+    if (parsed.settings) setSettings(parsed.settings);
+    if (parsed.pageContent) setPageContent(parsed.pageContent);
+    if (parsed.promotions) setPromotions(parsed.promotions);
+    if (parsed.categories) setCategories(parsed.categories);
+    if (parsed.products) setProducts(parsed.products);
+    if (parsed.coupons) setCoupons(parsed.coupons);
+    if (parsed.reviews) setReviews(parsed.reviews);
+    if (parsed.vendors) setVendors(parsed.vendors);
+    if (parsed.contacts) setContacts(parsed.contacts);
+    if (parsed.vendorQuotes) setVendorQuotes(parsed.vendorQuotes);
+    if (parsed.users) setLocalUsers(parsed.users);
+    if (parsed.orders) setDemoOrders(parsed.orders);
+    setTimeout(() => { applyingRemote.current = false; }, 50);
+  }, []);
+
+  // BroadcastChannel real-time sync across ALL tabs, windows, and roles
   useEffect(() => {
-    if (!demoMode) return;
+    if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel(RT_CHANNEL);
+      channelRef.current = ch;
+      ch.onmessage = (ev) => {
+        if (ev.data?.type === 'SYNC' && ev.data.payload) {
+          applySnapshot(ev.data.payload);
+        }
+      };
+      return () => ch.close();
+    }
+  }, [applySnapshot]);
+
+  // Persist & broadcast local shared DB on every change
+  useEffect(() => {
+    if (!demoMode || applyingRemote.current) return;
+    const snapshot = {
+      settings, pageContent, promotions, categories, products, coupons,
+      reviews, vendors, contacts, vendorQuotes, users: localUsers, orders: demoOrders,
+      _ts: Date.now()
+    };
     try {
-      localStorage.setItem(DB_KEY, JSON.stringify({
-        settings, pageContent, promotions, categories, products, coupons, reviews, orders: demoOrders
-      }));
+      localStorage.setItem(DB_KEY, JSON.stringify(snapshot));
+      channelRef.current?.postMessage({ type: 'SYNC', payload: snapshot });
     } catch {
       // ignore quota error
     }
-  }, [demoMode, settings, pageContent, promotions, categories, products, coupons, reviews, demoOrders]);
+  }, [demoMode, settings, pageContent, promotions, categories, products, coupons, reviews, vendors, contacts, vendorQuotes, localUsers, demoOrders]);
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === DB_KEY && e.newValue && demoMode) {
+        try { applySnapshot(JSON.parse(e.newValue)); } catch { /* ignore */ }
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [demoMode, applySnapshot]);
 
   useEffect(() => { localStorage.setItem(CART_KEY, JSON.stringify(cart)); }, [cart]);
   useEffect(() => { localStorage.setItem(WISH_KEY, JSON.stringify(wishlist)); }, [wishlist]);
@@ -185,34 +268,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, [refreshStore]);
 
-  // Live sync across tabs in preview mode
+  // Real-time background sync when connected to MySQL API
   useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === DB_KEY && e.newValue && demoMode) {
-        try {
-          const parsed = JSON.parse(e.newValue);
-          if (parsed.settings) setSettings(parsed.settings);
-          if (parsed.pageContent) setPageContent(parsed.pageContent);
-          if (parsed.promotions) setPromotions(parsed.promotions);
-          if (parsed.categories) setCategories(parsed.categories);
-          if (parsed.products) setProducts(parsed.products);
-          if (parsed.coupons) setCoupons(parsed.coupons);
-          if (parsed.reviews) setReviews(parsed.reviews);
-          if (parsed.orders) setDemoOrders(parsed.orders);
-        } catch {
-          // ignore
-        }
-      }
-    };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, [demoMode]);
+    if (demoMode) return;
+    const timer = setInterval(() => { refreshStore(); }, 10000);
+    return () => clearInterval(timer);
+  }, [demoMode, refreshStore]);
 
   const setCurrency = (currency: CurrencyCode) => setSettings((prev) => ({ ...prev, currency }));
 
   const addToCart = (product: Product, color?: string, addonIds: string[] = [], qty = 1) => {
     if (settings.storeStatus === 'paused') {
-      toast('Store checkout is paused right now. Please submit a custom quote.', 'error');
+      toast('Store checkout is paused right now.', 'error');
       return;
     }
     if (product.stock <= 0) {
@@ -280,28 +347,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return res.user;
     }
     const clean = email.trim().toLowerCase();
-    // Check dynamically registered users in localStorage too
-    const storedUsersRaw = localStorage.getItem('aditya_decor_local_users');
-    const localUsers: Array<User & { password?: string }> = storedUsersRaw ? JSON.parse(storedUsersRaw) : [];
-    const customMatch = localUsers.find((u) => u.email.toLowerCase() === clean);
-    if (customMatch && customMatch.password === password) {
-      const { password: _, ...safe } = customMatch;
-      setUser(safe);
-      return safe;
-    }
-    const demoPass: Record<string, string> = {
-      'admin@adityadecor.in': 'admin123',
-      'designer@adityadecor.in': 'designer123',
-      'vendor@adityadecor.in': 'vendor123',
-      'priya@example.com': 'user123',
-      'arjun.m@apexmalls.in': 'user123'
-    };
-    const match = DEMO_USERS.find((u) => u.email.toLowerCase() === clean);
-    if (!match || demoPass[clean] !== password) {
+    const match = localUsers.find((u) => u.email.toLowerCase() === clean);
+    if (!match || (match.password || DEFAULT_PASSWORDS[clean]) !== password) {
       throw new Error('Invalid email or password.');
     }
-    setUser(match);
-    return match;
+    if (match.status === 'BLOCKED') {
+      throw new Error('This account has been suspended by Admin.');
+    }
+    const { password: _, ...safe } = match;
+    setUser(safe);
+    return safe;
   };
 
   const register = async (payload: { name: string; email: string; password: string; phone?: string; city?: string }): Promise<User> => {
@@ -315,19 +370,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return res.user;
     }
     const clean = payload.email.trim().toLowerCase();
-    const created: User = {
-      id: `usr-${Date.now()}`, name: payload.name.trim(), email: clean,
+    if (localUsers.some((u) => u.email.toLowerCase() === clean)) {
+      throw new Error('An account with this email already exists.');
+    }
+    const created: StoredUser = {
+      id: `usr-${Date.now()}`, name: payload.name.trim(), email: clean, password: payload.password,
       role: 'CUSTOMER', status: 'ACTIVE', phone: payload.phone || '', city: payload.city || '',
       vendorId: null, totalOrders: 0, totalSpent: 0, joinedAt: new Date().toISOString()
     };
-    const storedUsersRaw = localStorage.getItem('aditya_decor_local_users');
-    const localUsers: Array<User & { password?: string }> = storedUsersRaw ? JSON.parse(storedUsersRaw) : [];
-    if (localUsers.some((u) => u.email.toLowerCase() === clean) || DEMO_USERS.some((u) => u.email.toLowerCase() === clean)) {
-      throw new Error('An account with this email already exists.');
-    }
-    localStorage.setItem('aditya_decor_local_users', JSON.stringify([...localUsers, { ...created, password: payload.password }]));
-    setUser(created);
-    return created;
+    setLocalUsers((prev) => [created, ...prev]);
+    const { password: _, ...safe } = created;
+    setUser(safe);
+    return safe;
   };
 
   const logout = () => {
@@ -367,20 +421,28 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setProducts(DEMO_PRODUCTS);
     setCoupons(DEMO_COUPONS);
     setReviews(DEMO_REVIEWS);
+    setVendors(DEMO_VENDORS);
+    setContacts(DEMO_CONTACTS);
+    setVendorQuotes(DEMO_VENDOR_QUOTES);
+    setLocalUsers(SEEDED_USERS);
     setDemoOrders(DEMO_ORDERS);
-    toast('Store database reset to defaults', 'success');
+    toast('Database reset to defaults', 'success');
   };
 
   return (
     <StoreContext.Provider
       value={{
         loading, demoMode, settings, pageContent, promotions, categories, products, coupons, reviews,
+        vendors, contacts, vendorQuotes, localUsers,
         user, cart, wishlist, toasts, demoOrders,
         toast, setCurrency, addToCart, updateCartQty, removeFromCart, clearCart, toggleWishlist,
         login, register, logout, refreshStore, savePageContent, recordDemoOrder,
         setLocalProducts: setProducts, setLocalSettings: setSettings,
         setLocalCategories: setCategories, setLocalCoupons: setCoupons,
         setLocalReviews: setReviews, setLocalPromotions: setPromotions,
+        setLocalVendors: setVendors, setLocalContacts: setContacts,
+        setLocalVendorQuotes: setVendorQuotes, setLocalUsers,
+        setLocalOrders: setDemoOrders,
         resetDemoDatabase
       }}
     >
