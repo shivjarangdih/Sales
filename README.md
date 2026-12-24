@@ -1,38 +1,62 @@
-# ModuCraft Studio — Decoration Container Storefront & Admin Console
+# ModuCraft Studio — Modern Stack (React + Vite + TypeScript + Tailwind CSS + MySQL)
 
-A complete, responsive web application for selling **Home, Mall, and Office Decoration Containers**, with both a luxury customer storefront (`index.html`) and a full-featured Admin & Vendor Management Console (`admin.html`).
+Full-stack e-commerce storefront and Admin/Vendor management console for **Home, Mall & Office Decoration Containers**.
 
-Zero build step required — works directly on **GitHub Pages** or any static web host.
+## Tech Stack
 
-## Pages
+- **Frontend (`/frontend`)**: React 19, Vite 6, TypeScript, Tailwind CSS v4, React Router v7, Recharts, Lucide Icons
+- **Backend (`/backend`)**: Node.js, Express 5, TypeScript, Prisma ORM, **MySQL 8+**, Zod validation, `bcryptjs` password hashing, JWT authentication, Helmet & CORS
+- **Database Schema**: Normalized 12-table relational MySQL schema (`backend/prisma/schema.prisma`) plus standalone phpMyAdmin/cPanel import DDL (`backend/prisma/sql/schema.sql`)
 
-- **`index.html`** — Customer Storefront
-  - Luxury architectural hero & editable branding/announcement banner
-  - Category showcase for **Home Decor**, **Mall & Retail**, **Office Spaces**, and **Decor Add-ons**
-  - Search, category tabs, size filter, sort options, wishlist, and currency switcher (`INR`, `USD`, `EUR`, `GBP`)
-  - Interactive Product Customizer modal (exterior color finishes, optional upgrades like Solar Roof, AC, Smart Glass, Decking, live price recalculation, client reviews)
-  - Slide-over Cart drawer with free-shipping progress bar, live coupon validation (`WELCOME10`, `MALLPRO15`, `OFFICE50K`), GST/tax & shipping calculation
-  - Checkout flow with stock deduction & order confirmation
-  - Live Order Tracking modal (`ORD-2026-4081` .. `ORD-2026-4085`)
-  - Custom Container Quote inquiry form & Customer Account modal
+## Quick Start (Local Development)
 
-- **`admin.html`** — Admin & Vendor Management Console
-  - **Dashboard Overview**: Revenue KPIs, monthly sales chart, category inventory mix donut chart, recent orders, low-stock alerts, audit log
-  - **Products Manager**: Full CRUD (add/edit/duplicate/delete), vendor assignment, color finishes, add-ons, preset images or custom local upload/URL, CSV export
-  - **Pricing & Margins**: Spreadsheet-style inline price/MRP/cost editor with live profit margin %, plus Bulk Price Adjuster (% or flat by category/vendor)
-  - **Discounts & Coupons**: Global storewide sale slider, per-category sale percentages, full coupon CRUD with scope, min order, max cap, usage cap & expiry
-  - **Inventory & Stock**: Low-stock alerts, instant `+1 / -1 / +5` stock updates
-  - **Categories Manager**: Add/edit/hide/delete categories and per-category sales
-  - **Orders & Invoices**: Status & payment lifecycle updates, printable GST tax invoices, CSV export
-  - **Custom Quotes**: Track inquiries, set quoted amounts & engineering notes
-  - **Vendors & Purchase Orders**: Partner vendor CRUD, commissions, payout settlement, and restock POs (marking a PO Received auto-increments stock)
-  - **Users & Roles**: Manage customers, vendors, and admins, CSV export
-  - **Reviews Moderation**: Approve, hide, or delete submitted reviews
-  - **Settings & Backup**: Live brand name, hero text, banner, tax, shipping, accent color, store open/paused toggle, JSON full backup/restore, reset demo data
+### 1. Install dependencies
+```bash
+npm run install:all
+```
 
-## Demo Accounts
+### 2. Configure MySQL environment
+Copy `.env.example` to `backend/.env` and set your MySQL connection string:
+```env
+DATABASE_URL="mysql://root:password@127.0.0.1:3306/moducraft_sales"
+JWT_SECRET="your-long-random-secret"
+PORT=4000
+FRONTEND_URL="http://localhost:5173"
+```
 
-> **Note:** Data is persisted in the browser's `localStorage` for instant zero-backend deployment. To support real multi-device accounts, shared inventory, and payment gateways in production, replace `js/store.js` with a backend API (Node/PHP/MySQL/Firebase/Supabase).
+### 3. Push schema & seed MySQL database
+```bash
+npm run db:generate
+npm run db:push
+npm run db:seed
+```
+*(Prefer phpMyAdmin/cPanel? Import `backend/prisma/sql/schema.sql` directly into MySQL.)*
+
+### 4. Start backend & frontend
+```bash
+# Terminal 1 — REST API (http://localhost:4000)
+npm run dev:backend
+
+# Terminal 2 — React + Vite UI (http://localhost:5173)
+npm run dev:frontend
+```
+
+## Deploying to Production
+
+### Frontend → Cloudflare Pages
+When merging `modern-app` into `main`, update your Cloudflare Pages build settings:
+- **Framework preset:** `Vite`
+- **Root directory:** `frontend` *(or leave root and set Build command to `npm --prefix frontend run build`)*
+- **Build command:** `npm run build`
+- **Build output directory:** `dist` *(or `frontend/dist` if building from repo root)*
+- **Environment variable:** `VITE_API_URL` = your deployed backend URL (e.g. `https://moducraft-api.up.railway.app`)
+
+> If `VITE_API_URL` is not set yet, the frontend automatically runs in **Preview Mode** using sample data so the Cloudflare Pages preview deploys and renders cleanly right away.
+
+### Backend + MySQL → Railway / Render / VPS / Docker
+Deploy `/backend` with `backend/Dockerfile`, attach a managed **MySQL 8** database (Railway MySQL, Aiven, TiDB Cloud, PlanetScale, or VPS MySQL), set `DATABASE_URL`, `JWT_SECRET`, and `FRONTEND_URL`, then run `npm run db:seed` once.
+
+## Demo Login Accounts (seeded)
 
 | Role | Email | Password |
 | :--- | :--- | :--- |
@@ -40,9 +64,4 @@ Zero build step required — works directly on **GitHub Pages** or any static we
 | **Vendor** | `vendor@moducraft.in` | `vendor123` |
 | **Customer** | `priya@example.com` | `user123` |
 
-## Enable Live Website via GitHub Pages
-
-1. Go to **Settings → Pages** in this repository (`shivjarangdih/Sales`).
-2. Under **Build and deployment**, select **Deploy from a branch**.
-3. Choose branch `main` and folder `/ (root)`, then click **Save**.
-4. Your store will be live at `https://shivjarangdih.github.io/Sales/` (and admin at `.../admin.html`).
+*(Security: passwords are stored as `bcryptjs` hashes in MySQL; order totals, discounts, coupons, taxes, and stock decrements execute server-side inside a Prisma `$transaction`; Vendor endpoints are scoped strictly to the authenticated vendor's products, orders, and POs.)*

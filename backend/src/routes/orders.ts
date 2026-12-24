@@ -1,0 +1,182 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { prisma, logAudit } from '../db.js';
+import { optionalAuth, requireAuth, requireRole } from '../middleware/auth.js';
+
+export const ordersRouter = Router();
+
+function serialize(o: any) {
+  return {
+    ...o,
+    subtotal: Number(o.subtotal),
+    discount: Number(o.discount),
+    tax: Number(o.tax),
+    shipping: Number(o.shipping),
+    total: Number(o.total),
+    items: (o.items || []).map((i: any) => ({ ...i, addons: i.addonsJson, unitPrice: Number(i.unitPrice) }))
+  };
+}
+
+ordersRouter.get('/track/:orderNumber', async (req, res) => {
+  const order = await prisma.order.findUnique({
+    where: { orderNumber: String(req.params.orderNumber).trim().toUpperCase() },
+    include: { items: true }
+  });
+  if (!order) { res.status(404).json({ error: 'Order not found.' }); return; }
+  res.json(serialize(order));
+});
+
+ordersRouter.get('/mine', requireAuth, async (req, res) => {
+  const list = await prisma.order.findMany({
+    where: { OR: [{ userId: req.user!.id }, { customerEmail: req.user!.email }] },
+    include: { items: true },
+    orderBy: { createdAt: 'desc' }
+  });
+  res.json(list.map(serialize));
+});
+
+ordersRouter.get('/', requireAuth, requireRole('ADMIN', 'VENDOR'), async (req, res) => {
+  const list = await prisma.order.findMany({
+    where: req.user!.role === 'VENDOR'
+      ? { items: { some: { product: { vendorId: req.user!.vendorId } } } }
+      : {},
+    include: { items: true },
+    orderBy: { createdAt: 'desc' }
+  });
+  res.json(list.map(serialize));
+});
+
+ordersRouter.post('/', optionalAuth, async (req, res) => {
+  const schema = z.object({
+    customerName: z.string().min(2).max(120),
+    customerEmail: z.string().email(),
+    customerPhone: z.string().min(5).max(40),
+    shippingAddress: z.string().min(5).max(600),
+    paymentMethod: z.string().default('UPI / Card'),
+    couponCode: z.string().optional(),
+    notes: z.string().max(400).optional(),
+    items: z.array(z.object({
+      productId: z.string(),
+      color: z.string().default('Standard'),
+      addonIds: z.array(z.string()).default([]),
+      qty: z.number().int().positive()
+    })).min(1)
+  });
+
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: 'Invalid order details.' }); return; }
+  const d = parsed.data;
+
+  const created = await prisma.$transaction(async (tx) => {
+    const settings = await tx.storeSetting.findUnique({ where: { id: 1 } });
+    const categories = await tx.category.findMany();
+    const catMap = new Map(categories.map((c) => [c.id, Number(c.discountPercent)]));
+    const globalDisc = Number(settings?.globalDiscountPercent || 0);
+
+    let subtotal = 0;
+    const itemCreates: any[] = [];
+    const prodSubtotals: Array<{ categoryId: string; amount: number }> = [];
+
+    for (const reqItem of d.items) {
+      const prod = await tx.product.findUnique({ where: { id: reqItem.productId } });
+      if (!prod || prod.status !== 'ACTIVE') throw new Error(`Product unavailable.`);
+      if (prod.stock < reqItem.qty) throw new Error(`Insufficient stock for ${prod.name} (${prod.stock} left).`);
+
+      const catDisc = catMap.get(prod.categoryId) || 0;
+      const appliedDisc = Math.max(catDisc, globalDisc);
+      const baseUnit = appliedDisc > 0 ? Math.round(Number(prod.price) * (1 - appliedDisc / 100)) : Number(prod.price);
+      const availAddons = Array.isArray(prod.addonsJson) ? (prod.addonsJson as Array<{ id: string; name: string; price: number }>) : [];
+      const chosenAddons = availAddons.filter((a) => reqItem.addonIds.includes(a.id));
+      const addonSum = chosenAddons.reduce((s, a) => s + Number(a.price || 0), 0);
+      const unitPrice = baseUnit + addonSum;
+      const lineTotal = unitPrice * reqItem.qty;
+
+      subtotal += lineTotal;
+      prodSubtotals.push({ categoryId: prod.categoryId, amount: lineTotal });
+      itemCreates.push({
+        productId: prod.id,
+        name: prod.name,
+        color: reqItem.color,
+        addonsJson: chosenAddons.map((a) => a.name),
+        unitPrice,
+        qty: reqItem.qty
+      });
+
+      await tx.product.update({
+        where: { id: prod.id },
+        data: { stock: { decrement: reqItem.qty } }
+      });
+    }
+
+    let discount = 0;
+    let appliedCode = '';
+    if (d.couponCode?.trim()) {
+      const cpn = await tx.coupon.findUnique({ where: { code: d.couponCode.trim().toUpperCase() } });
+      if (cpn && cpn.active && (!cpn.expiresAt || cpn.expiresAt >= new Date()) && (cpn.usageLimit === 0 || cpn.usedCount < cpn.usageLimit)) {
+        const eligible = prodSubtotals
+          .filter((ps) => cpn.categoryScope === 'all' || ps.categoryId === cpn.categoryScope)
+          .reduce((s, ps) => s + ps.amount, 0);
+        if (eligible >= Number(cpn.minOrder) && eligible > 0) {
+          discount = cpn.type === 'PERCENT' ? Math.round((eligible * Number(cpn.value)) / 100) : Number(cpn.value);
+          if (Number(cpn.maxDiscount) > 0) discount = Math.min(discount, Number(cpn.maxDiscount));
+          discount = Math.min(discount, eligible);
+          appliedCode = cpn.code;
+          await tx.coupon.update({ where: { id: cpn.id }, data: { usedCount: { increment: 1 } } });
+        }
+      }
+    }
+
+    const taxable = Math.max(0, subtotal - discount);
+    const tax = Math.round((taxable * Number(settings?.taxRate ?? 18)) / 100);
+    const threshold = Number(settings?.freeShippingThreshold ?? 250000);
+    const shipping = threshold > 0 && subtotal >= threshold ? 0 : Number(settings?.shippingFee ?? 12000);
+    const total = taxable + tax + shipping;
+    const orderNumber = 'ORD-2026-' + Math.floor(4100 + Math.random() * 5800);
+
+    const order = await tx.order.create({
+      data: {
+        orderNumber,
+        userId: req.user?.id || null,
+        customerName: d.customerName.trim(),
+        customerEmail: d.customerEmail.trim().toLowerCase(),
+        customerPhone: d.customerPhone.trim(),
+        shippingAddress: d.shippingAddress.trim(),
+        subtotal, discount, couponCode: appliedCode, tax, shipping, total,
+        paymentMethod: d.paymentMethod,
+        paymentStatus: 'PENDING',
+        status: 'CONFIRMED',
+        notes: d.notes?.trim() || '',
+        items: { create: itemCreates }
+      },
+      include: { items: true }
+    });
+
+    if (req.user?.id) {
+      await tx.user.update({
+        where: { id: req.user.id },
+        data: { totalOrders: { increment: 1 }, totalSpent: { increment: total } }
+      });
+    }
+    return order;
+  });
+
+  await logAudit({ userId: req.user?.id, actor: d.customerName, action: `Placed order ${created.orderNumber} (${created.total})`, category: 'orders' });
+  res.status(201).json(serialize(created));
+});
+
+ordersRouter.patch('/:id', requireAuth, requireRole('ADMIN', 'VENDOR'), async (req, res) => {
+  const schema = z.object({
+    status: z.enum(['PENDING', 'CONFIRMED', 'MANUFACTURING', 'SHIPPED', 'DELIVERED', 'CANCELLED']).optional(),
+    paymentStatus: z.enum(['PENDING', 'PARTIAL', 'PAID', 'REFUNDED']).optional(),
+    notes: z.string().optional()
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: 'Invalid order update.' }); return; }
+  const updated = await prisma.order.update({
+    where: { id: String(req.params.id) },
+    data: parsed.data,
+    include: { items: true }
+  });
+  await logAudit({ userId: req.user!.id, actor: req.user!.name, action: `Updated order ${updated.orderNumber}`, category: 'orders' });
+  res.json(serialize(updated));
+});
