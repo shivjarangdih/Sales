@@ -4,30 +4,43 @@ import {
   LayoutDashboard, Package, DollarSign, Percent, Boxes, ClipboardList,
   Building2, Users, Settings, LogOut, Plus, Trash2, Pencil, Printer,
   Download, ExternalLink, Palette, Mail, FileCheck2, Search, KeyRound,
-  CheckCircle2, XCircle, Send, Upload, RefreshCw
+  CheckCircle2, XCircle, Send, Upload, RefreshCw, ChevronDown, ChevronRight,
+  Menu, X, ShieldCheck, Wallet, History
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { apiRequest } from '../lib/api';
 import { exportCsv, formatDate, formatMoney, getEffectivePrice } from '../lib/format';
 import { DEMO_LOGS } from '../lib/demoData';
 import type {
-  AuditLog, ContactQuery, Coupon, Order, Product, User, UserRole, Vendor, VendorQuote
+  AuditLog, ContactQuery, Coupon, Order, Product, Review, User, UserRole, Vendor, VendorQuote
 } from '../types';
 import PageDesignerEditor from '../components/PageDesignerEditor';
 
-type TabId =
-  | 'dashboard' | 'products' | 'pricing' | 'discounts' | 'vendor-quotes'
-  | 'contacts' | 'orders' | 'vendors' | 'users' | 'designer' | 'inventory'
-  | 'settings' | 'my-profile';
+type ViewId =
+  | 'dashboard'
+  | 'products-list' | 'product-post' | 'inventory' | 'pricing' | 'discounts'
+  | 'vendors-list' | 'vendor-items' | 'vendor-quotes' | 'vendor-quote-new'
+  | 'staff-list' | 'user-roles' | 'customers-list'
+  | 'orders' | 'contacts' | 'payouts'
+  | 'designer' | 'categories' | 'reviews'
+  | 'settings' | 'audit-logs' | 'my-profile';
+
+interface SidebarGroup {
+  id: string;
+  label: string;
+  icon: typeof LayoutDashboard;
+  children: Array<{ id: ViewId; label: string; badge?: number }>;
+}
 
 const STATUS_CLS: Record<string, string> = {
   ACTIVE: 'bg-emerald-50 text-emerald-700', DELIVERED: 'bg-emerald-50 text-emerald-700', PAID: 'bg-emerald-50 text-emerald-700',
   APPROVED: 'bg-emerald-50 text-emerald-700', RESOLVED: 'bg-emerald-50 text-emerald-700', VIP: 'bg-amber-50 text-amber-800',
   SHIPPED: 'bg-blue-50 text-blue-700', MANUFACTURING: 'bg-blue-50 text-blue-700', CONFIRMED: 'bg-blue-50 text-blue-700',
-  IN_PROGRESS: 'bg-blue-50 text-blue-700',
-  PENDING: 'bg-amber-50 text-amber-700', PARTIAL: 'bg-amber-50 text-amber-700', NEW: 'bg-amber-50 text-amber-700', PAUSED: 'bg-amber-50 text-amber-700',
-  CANCELLED: 'bg-red-50 text-red-700', BLOCKED: 'bg-red-50 text-red-700', DENIED: 'bg-red-50 text-red-700', REFUNDED: 'bg-red-50 text-red-700',
-  DRAFT: 'bg-stone-100 text-stone-600'
+  IN_PROGRESS: 'bg-blue-50 text-blue-700', PENDING: 'bg-amber-50 text-amber-700', PARTIAL: 'bg-amber-50 text-amber-700',
+  NEW: 'bg-amber-50 text-amber-700', PAUSED: 'bg-amber-50 text-amber-700', CANCELLED: 'bg-red-50 text-red-700',
+  BLOCKED: 'bg-red-50 text-red-700', DENIED: 'bg-red-50 text-red-700', REFUNDED: 'bg-red-50 text-red-700',
+  DRAFT: 'bg-stone-100 text-stone-600', HIDDEN: 'bg-stone-100 text-stone-600',
+  ADMIN: 'bg-amber-50 text-amber-800', DESIGNER: 'bg-purple-50 text-purple-700', VENDOR: 'bg-blue-50 text-blue-700', CUSTOMER: 'bg-stone-100 text-stone-600'
 };
 
 const Badge = ({ value }: { value: string }) => (
@@ -36,21 +49,38 @@ const Badge = ({ value }: { value: string }) => (
   </span>
 );
 
+const EMPTY_PROD_FORM = {
+  id: '', name: '', sku: '', categoryId: 'home', vendorId: '', size: '20 ft',
+  dimensions: '20 × 8 × 8.6 ft', material: 'Insulated Corten Steel',
+  mrp: 380000, price: 325000, costPrice: 210000, stock: 5, lowStockThreshold: 2,
+  status: 'ACTIVE' as Product['status'], badge: 'New', leadTime: '14–18 days',
+  warranty: '10 Years Structural', image: '/assets/home-container.jpg',
+  description: '', colorsText: 'Matte Charcoal|#282c30\nSage Matte|#7a8f7c',
+  addonsText: 'Split AC (1.5T)|32000\nLED Cove Pack|18000', highlightsText: 'Weatherproof insulated shell\nPre-wired LED lighting',
+  featured: false
+};
+
 export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'admin' | 'vendor' }) {
   const {
-    user, demoMode, settings, categories, products, coupons, demoOrders,
+    user, demoMode, settings, categories, products, coupons, reviews, demoOrders,
     vendors: storeVendors, contacts: storeContacts, vendorQuotes: storeVendorQuotes, localUsers,
-    login, logout, toast, setLocalProducts, setLocalSettings, setLocalCoupons,
-    setLocalVendors, setLocalContacts, setLocalVendorQuotes, setLocalUsers, setLocalOrders, resetDemoDatabase
+    login, logout, toast, setLocalProducts, setLocalSettings, setLocalCategories, setLocalCoupons,
+    setLocalReviews, setLocalVendors, setLocalContacts, setLocalVendorQuotes, setLocalUsers, setLocalOrders, resetDemoDatabase
   } = useStore();
   const navigate = useNavigate();
 
-  const [tab, setTab] = useState<TabId>('dashboard');
+  const [view, setView] = useState<ViewId>('dashboard');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
+    products: true, vendors: true, staff: true, orders: true, pages: true, system: false,
+    vproducts: true, vquotes: true, vorders: true, vaccount: false
+  });
+
   const [loginEmail, setLoginEmail] = useState(defaultMode === 'vendor' ? 'vendor@adityadecor.in' : 'admin@adityadecor.in');
   const [loginPass, setLoginPass] = useState(defaultMode === 'vendor' ? 'vendor123' : 'admin123');
   const [loginBusy, setLoginBusy] = useState(false);
 
-  // Live API-backed lists (synced directly to StoreContext in Browser DB Mode!)
+  // Live API-backed lists (used when VITE_API_URL is connected)
   const [apiProducts, setApiProducts] = useState<Product[]>(products);
   const [apiOrders, setApiOrders] = useState<Order[]>(demoOrders);
   const [apiVendors, setApiVendors] = useState<Vendor[]>(storeVendors);
@@ -58,49 +88,47 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
   const [apiCoupons, setApiCoupons] = useState<Coupon[]>(coupons);
   const [apiContacts, setApiContacts] = useState<ContactQuery[]>(storeContacts);
   const [apiVendorQuotes, setApiVendorQuotes] = useState<VendorQuote[]>(storeVendorQuotes);
+  const [apiReviews, setApiReviews] = useState<Review[]>(reviews);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(DEMO_LOGS);
 
   const isAdmin = user?.role === 'ADMIN';
   const isVendor = user?.role === 'VENDOR';
 
-  const activeProducts = useMemo(() => {
-    const base = demoMode ? products : apiProducts;
-    return isVendor ? base.filter((p) => p.vendorId === user?.vendorId) : base;
-  }, [demoMode, products, apiProducts, isVendor, user]);
-
+  const allProducts = demoMode ? products : apiProducts;
+  const activeProducts = useMemo(() => (isVendor ? allProducts.filter((p) => p.vendorId === user?.vendorId) : allProducts), [allProducts, isVendor, user]);
   const activeOrders = useMemo(() => {
     const base = demoMode ? demoOrders : apiOrders;
     if (!isVendor) return base;
     const myIds = new Set(activeProducts.map((p) => p.id));
     return base.filter((o) => o.items.some((i) => myIds.has(i.productId)));
   }, [demoMode, demoOrders, apiOrders, isVendor, activeProducts]);
-
   const activeVendors = demoMode ? storeVendors : apiVendors;
   const activeUsers = demoMode ? localUsers : apiUsers;
   const activeCoupons = demoMode ? coupons : apiCoupons;
   const activeContacts = demoMode ? storeContacts : apiContacts;
+  const activeReviews = demoMode ? reviews : apiReviews;
   const activeVendorQuotes = useMemo(() => {
     const base = demoMode ? storeVendorQuotes : apiVendorQuotes;
     return isVendor ? base.filter((q) => q.vendorId === user?.vendorId) : base;
   }, [demoMode, storeVendorQuotes, apiVendorQuotes, isVendor, user]);
 
-  // Search & filter states
-  const [userSearch, setUserSearch] = useState('');
-  const [userFilter, setUserFilter] = useState<'all' | 'employees' | 'customers'>('all');
-  const [contactSearch, setContactSearch] = useState('');
+  // Filters & search
   const [prodSearch, setProdSearch] = useState('');
+  const [userSearch, setUserSearch] = useState('');
+  const [contactSearch, setContactSearch] = useState('');
+  const [selectedVendorFilter, setSelectedVendorFilter] = useState('all');
 
-  // Modals
-  const [editingProd, setEditingProd] = useState<Partial<Product> | null>(null);
+  // Forms & modals
+  const [prodForm, setProdForm] = useState({ ...EMPTY_PROD_FORM });
   const [editingVendor, setEditingVendor] = useState<Partial<Vendor> | null>(null);
   const [editingCreds, setEditingCreds] = useState<{ id: string; name: string; email: string; password: string; role: UserRole; status: User['status']; vendorId: string | null } | null>(null);
   const [approveModal, setApproveModal] = useState<{ quote: VendorQuote; qty: number; sellingPrice: number; adminNote: string } | null>(null);
   const [denyModal, setDenyModal] = useState<{ quote: VendorQuote; adminNote: string } | null>(null);
   const [invoiceOrder, setInvoiceOrder] = useState<Order | null>(null);
 
-  // Forms
   const [newUser, setNewUser] = useState({ name: '', email: '', password: '', role: 'DESIGNER' as UserRole, city: '', phone: '', vendorId: '' });
   const [newCoupon, setNewCoupon] = useState({ code: '', type: 'PERCENT' as 'PERCENT' | 'FIXED', value: 10, minOrder: 50000, categoryScope: 'all' });
+  const [newCat, setNewCat] = useState({ name: '', description: '', discountPercent: 0, image: '/assets/home-container.jpg' });
   const [bulkScope, setBulkScope] = useState('all');
   const [bulkType, setBulkType] = useState<'pct' | 'flat'>('pct');
   const [bulkVal, setBulkVal] = useState('');
@@ -121,17 +149,16 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
       ]);
       setApiProducts(prods); setApiOrders(ords); setApiVendors(vnds); setApiVendorQuotes(vqs);
       if (user.role === 'ADMIN') {
-        const [uList, cList, ctList, ov] = await Promise.all([
+        const [uList, cList, ctList, rList, ov] = await Promise.all([
           apiRequest<User[]>('/api/users'),
           apiRequest<Coupon[]>('/api/coupons'),
           apiRequest<ContactQuery[]>('/api/contacts'),
+          apiRequest<Review[]>('/api/reviews'),
           apiRequest<{ auditLogs: AuditLog[] }>('/api/analytics/overview')
         ]);
-        setApiUsers(uList); setApiCoupons(cList); setApiContacts(ctList); setAuditLogs(ov.auditLogs || []);
+        setApiUsers(uList); setApiCoupons(cList); setApiContacts(ctList); setApiReviews(rList); setAuditLogs(ov.auditLogs || []);
       }
-    } catch (err: any) {
-      toast(err.message || 'Sync error', 'error');
-    }
+    } catch (err: any) { toast(err.message || 'Sync error', 'error'); }
   }, [demoMode, user, toast]);
 
   useEffect(() => {
@@ -153,12 +180,9 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
         toast('Admin, Designer, or Vendor account required.', 'error');
         return;
       }
+      setView('dashboard');
       toast(`Welcome, ${u.name}!`, 'success');
-    } catch (err: any) {
-      toast(err.message, 'error');
-    } finally {
-      setLoginBusy(false);
-    }
+    } catch (err: any) { toast(err.message, 'error'); } finally { setLoginBusy(false); }
   };
 
   if (!user || (user.role !== 'ADMIN' && user.role !== 'VENDOR')) {
@@ -196,51 +220,151 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
 
   const pendingVendorQuotes = activeVendorQuotes.filter((q) => q.status === 'PENDING');
   const openContacts = activeContacts.filter((c) => c.status !== 'RESOLVED');
+  const myVendorObj = activeVendors.find((v) => v.id === user.vendorId);
 
-  const navItems: Array<{ id: TabId; label: string; icon: typeof LayoutDashboard; adminOnly?: boolean; vendorOnly?: boolean; badge?: number }> = [
-    { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
-    { id: 'products', label: isVendor ? 'My Products' : 'Products & Pricing', icon: Package },
-    { id: 'vendor-quotes', label: isVendor ? 'Send / My Quotes' : 'Vendor Quotes', icon: FileCheck2, badge: pendingVendorQuotes.length },
-    { id: 'contacts', label: 'Contact Queries', icon: Mail, adminOnly: true, badge: openContacts.length },
-    { id: 'users', label: 'Employees & Users', icon: Users, adminOnly: true },
-    { id: 'vendors', label: 'Vendors', icon: Building2, adminOnly: true },
-    { id: 'discounts', label: 'Discounts & Coupons', icon: Percent, adminOnly: true },
-    { id: 'pricing', label: 'Bulk Price Editor', icon: DollarSign, adminOnly: true },
-    { id: 'inventory', label: 'Inventory', icon: Boxes },
-    { id: 'orders', label: 'Orders & Invoices', icon: ClipboardList },
-    { id: 'designer', label: 'Edit Page Content', icon: Palette, adminOnly: true },
-    { id: 'settings', label: 'Settings & Logs', icon: Settings, adminOnly: true },
-    { id: 'my-profile', label: 'My Credentials', icon: KeyRound, vendorOnly: true }
+  const adminGroups: SidebarGroup[] = [
+    {
+      id: 'products', label: 'Product Management', icon: Package,
+      children: [
+        { id: 'products-list', label: 'All Products & Pricing' },
+        { id: 'product-post', label: 'Product Listing (Add New)' },
+        { id: 'inventory', label: 'Inventory & Stock' },
+        { id: 'pricing', label: 'Bulk Price Editor' },
+        { id: 'discounts', label: 'Discounts & Coupons' }
+      ]
+    },
+    {
+      id: 'vendors', label: 'Vendor Management', icon: Building2,
+      children: [
+        { id: 'vendors-list', label: 'All Vendors (CRUD)' },
+        { id: 'vendor-items', label: 'Vendor Listed Items' },
+        { id: 'vendor-quotes', label: 'Vendor Quotes', badge: pendingVendorQuotes.length }
+      ]
+    },
+    {
+      id: 'staff', label: 'Staff & User Roles', icon: Users,
+      children: [
+        { id: 'staff-list', label: 'Staff Management' },
+        { id: 'user-roles', label: 'Manage User Roles' },
+        { id: 'customers-list', label: 'Customers Search' }
+      ]
+    },
+    {
+      id: 'orders', label: 'Orders & Inquiries', icon: ClipboardList,
+      children: [
+        { id: 'orders', label: 'Orders & Invoices' },
+        { id: 'contacts', label: 'Contact / Reach Us', badge: openContacts.length }
+      ]
+    },
+    {
+      id: 'pages', label: 'Page Management', icon: Palette,
+      children: [
+        { id: 'designer', label: 'Edit Page Content' },
+        { id: 'categories', label: 'Categories & Menus' },
+        { id: 'reviews', label: 'Reviews Moderation' }
+      ]
+    },
+    {
+      id: 'system', label: 'System & Logs', icon: Settings,
+      children: [
+        { id: 'settings', label: 'Store Settings' },
+        { id: 'audit-logs', label: 'Audit Logs' }
+      ]
+    }
   ];
 
+  const vendorGroups: SidebarGroup[] = [
+    {
+      id: 'vproducts', label: 'Product Listing', icon: Package,
+      children: [
+        { id: 'products-list', label: 'My Listed Products' },
+        { id: 'product-post', label: 'Post New Product' },
+        { id: 'inventory', label: 'My Stock & Inventory' }
+      ]
+    },
+    {
+      id: 'vquotes', label: 'Quotes to Admin', icon: FileCheck2,
+      children: [
+        { id: 'vendor-quote-new', label: 'Send Quote to Admin' },
+        { id: 'vendor-quotes', label: 'Quote Status History', badge: pendingVendorQuotes.length }
+      ]
+    },
+    {
+      id: 'vorders', label: 'Orders & Payouts', icon: Wallet,
+      children: [
+        { id: 'orders', label: 'My Orders' },
+        { id: 'payouts', label: 'Payout Summary' }
+      ]
+    },
+    {
+      id: 'vaccount', label: 'Account', icon: KeyRound,
+      children: [
+        { id: 'my-profile', label: 'My Credentials' }
+      ]
+    }
+  ];
+
+  const groups = isAdmin ? adminGroups : vendorGroups;
+  const selectView = (id: ViewId) => {
+    if (id === 'product-post' && view !== 'product-post') setProdForm({ ...EMPTY_PROD_FORM, vendorId: isVendor ? (user.vendorId || '') : (activeVendors[0]?.id || '') });
+    setView(id);
+    setSidebarOpen(false);
+  };
+
   /* ===== Actions ===== */
+  const openEditProduct = (p: Product) => {
+    setProdForm({
+      id: p.id, name: p.name, sku: p.sku, categoryId: p.categoryId, vendorId: p.vendorId || '',
+      size: p.size, dimensions: p.dimensions, material: p.material,
+      mrp: p.mrp, price: p.price, costPrice: p.costPrice || 0, stock: p.stock,
+      lowStockThreshold: p.lowStockThreshold || 2, status: p.status, badge: p.badge || '',
+      leadTime: p.leadTime || '14–18 days', warranty: p.warranty || '10 Years Structural',
+      image: p.image, description: p.description || '',
+      colorsText: (p.colors || []).map((c) => `${c.name}|${c.hex}`).join('\n'),
+      addonsText: (p.addons || []).map((a) => `${a.name}|${a.price}`).join('\n'),
+      highlightsText: (p.highlights || []).join('\n'),
+      featured: Boolean(p.featured)
+    });
+    setView('product-post');
+  };
+
   const saveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingProd?.name || !editingProd?.sku) return toast('Name & SKU required.', 'error');
+    if (!prodForm.name.trim() || !prodForm.sku.trim()) return toast('Product Name & SKU required.', 'error');
+    const colors = prodForm.colorsText.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+      const [n, hex] = l.split('|'); return { name: (n || 'Standard').trim(), hex: (hex || '#282c30').trim() };
+    });
+    const addons = prodForm.addonsText.split('\n').map((l) => l.trim()).filter(Boolean).map((l, i) => {
+      const [n, pr] = l.split('|'); return { id: `ad-${Date.now()}-${i}`, name: (n || 'Upgrade').trim(), price: Math.max(0, Number(pr || 0)) };
+    });
+    const highlights = prodForm.highlightsText.split('\n').map((l) => l.trim()).filter(Boolean);
+
     const payload = {
-      sku: editingProd.sku.trim(), name: editingProd.name.trim(), categoryId: editingProd.categoryId || 'home',
-      vendorId: isVendor ? user.vendorId : (editingProd.vendorId || activeVendors[0]?.id || null),
-      size: editingProd.size || '20 ft', dimensions: editingProd.dimensions || '20 × 8 × 8.6 ft',
-      material: editingProd.material || 'Insulated Corten Steel',
-      mrp: Number(editingProd.mrp || 0), price: Number(editingProd.price || 0), costPrice: Number(editingProd.costPrice || 0),
-      stock: Number(editingProd.stock || 0), lowStockThreshold: Number(editingProd.lowStockThreshold || 2),
-      status: editingProd.status || 'ACTIVE', featured: Boolean(editingProd.featured), badge: editingProd.badge || '',
-      leadTime: editingProd.leadTime || '14–18 days', warranty: editingProd.warranty || '10 Years Structural',
-      image: editingProd.image || '/assets/home-container.jpg',
-      colors: editingProd.colors || [{ name: 'Matte Charcoal', hex: '#282c30' }],
-      addons: editingProd.addons || [], description: editingProd.description || '', highlights: editingProd.highlights || []
+      sku: prodForm.sku.trim(), name: prodForm.name.trim(), categoryId: prodForm.categoryId,
+      vendorId: isVendor ? user.vendorId : (prodForm.vendorId || activeVendors[0]?.id || null),
+      size: prodForm.size, dimensions: prodForm.dimensions, material: prodForm.material,
+      mrp: Number(prodForm.mrp || 0), price: Number(prodForm.price || 0), costPrice: Number(prodForm.costPrice || 0),
+      stock: Number(prodForm.stock || 0), lowStockThreshold: Number(prodForm.lowStockThreshold || 2),
+      status: prodForm.status, featured: prodForm.featured, badge: prodForm.badge,
+      leadTime: prodForm.leadTime, warranty: prodForm.warranty, image: prodForm.image || '/assets/home-container.jpg',
+      colors, addons, description: prodForm.description, highlights
     };
+
     try {
       if (!demoMode) {
-        if (editingProd.id) await apiRequest(`/api/products/${editingProd.id}`, { method: 'PATCH', body: JSON.stringify(payload) });
+        if (prodForm.id) await apiRequest(`/api/products/${prodForm.id}`, { method: 'PATCH', body: JSON.stringify(payload) });
         else await apiRequest('/api/products', { method: 'POST', body: JSON.stringify(payload) });
         await loadApiData();
       } else {
-        const next: Product = { ...(editingProd as Product), ...payload, id: editingProd.id || `prd-${Date.now()}`, rating: editingProd.rating || 4.8, reviewsCount: editingProd.reviewsCount || 0 };
-        setLocalProducts((prev) => editingProd.id ? prev.map((p) => (p.id === next.id ? next : p)) : [next, ...prev]);
+        const next: Product = {
+          ...payload, id: prodForm.id || `prd-${Date.now()}`, rating: 4.8, reviewsCount: 0,
+          vendor: activeVendors.find((v) => v.id === payload.vendorId) ? { id: payload.vendorId!, name: activeVendors.find((v) => v.id === payload.vendorId)!.name, city: activeVendors.find((v) => v.id === payload.vendorId)!.city } : null
+        };
+        setLocalProducts((prev) => prodForm.id ? prev.map((p) => (p.id === next.id ? next : p)) : [next, ...prev]);
       }
-      toast('Product saved & synced in real time!', 'success');
-      setEditingProd(null);
+      toast(prodForm.id ? 'Product updated in real time!' : 'Product listed live on storefront!', 'success');
+      setProdForm({ ...EMPTY_PROD_FORM });
+      setView('products-list');
     } catch (err: any) { toast(err.message, 'error'); }
   };
 
@@ -264,14 +388,31 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
     try {
       if (!demoMode) { await apiRequest(`/api/products/${id}/stock`, { method: 'PATCH', body: JSON.stringify({ delta }) }); await loadApiData(); }
       else setLocalProducts((prev) => prev.map((p) => (p.id === id ? { ...p, stock: Math.max(0, p.stock + delta) } : p)));
-      toast('Stock synced live', 'success');
+      toast('Stock updated live', 'success');
     } catch (err: any) { toast(err.message, 'error'); }
+  };
+
+  const handleProdFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement('canvas');
+        const s = Math.min(1, 900 / img.width);
+        c.width = img.width * s; c.height = img.height * s;
+        c.getContext('2d')?.drawImage(img, 0, 0, c.width, c.height);
+        setProdForm((p) => ({ ...p, image: c.toDataURL('image/jpeg', 0.8) }));
+      };
+      img.src = String(ev.target?.result || '');
+    };
+    r.readAsDataURL(f);
   };
 
   const submitVendorQuote = async (e: React.FormEvent) => {
     e.preventDefault();
-    const myVendor = activeVendors.find((v) => v.id === user.vendorId);
-    const chosenProd = vqForm.productId ? products.find((p) => p.id === vqForm.productId) : null;
+    const chosenProd = vqForm.productId ? allProducts.find((p) => p.id === vqForm.productId) : null;
     const payload = {
       productId: vqForm.productId || null,
       productName: chosenProd ? chosenProd.name : vqForm.productName.trim(),
@@ -286,15 +427,14 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
     if (!payload.productName) return toast('Select a product or enter a new product name.', 'error');
     try {
       if (!demoMode) { await apiRequest('/api/vendor-quotes', { method: 'POST', body: JSON.stringify(payload) }); await loadApiData(); }
-      else {
-        setLocalVendorQuotes((prev) => [{
-          id: `vq-${Date.now()}`, quoteNumber: 'VQ-2026-' + Math.floor(200 + Math.random() * 799),
-          vendorId: user.vendorId || 'unknown', vendorName: myVendor?.name || user.name,
-          ...payload, approvedQty: 0, status: 'PENDING', adminNote: '', createdAt: new Date().toISOString()
-        }, ...prev]);
-      }
+      else setLocalVendorQuotes((prev) => [{
+        id: `vq-${Date.now()}`, quoteNumber: 'VQ-2026-' + Math.floor(200 + Math.random() * 799),
+        vendorId: user.vendorId || 'unknown', vendorName: myVendorObj?.name || user.name,
+        ...payload, approvedQty: 0, status: 'PENDING', adminNote: '', createdAt: new Date().toISOString()
+      }, ...prev]);
       toast('Quote sent to Admin in real time!', 'success');
       setVqForm({ productId: '', productName: '', categoryId: 'home', size: '20 ft', unitPrice: 240000, proposedQty: 5, image: '/assets/home-container.jpg', description: '', notes: '' });
+      setView('vendor-quotes');
     } catch (err: any) { toast(err.message, 'error'); }
   };
 
@@ -302,14 +442,11 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
     e.preventDefault();
     if (!approveModal) return;
     const qty = Math.floor(Number(approveModal.qty));
-    if (!qty || qty < 1) return toast('Please select at least 1 product to approve.', 'error');
+    if (!qty || qty < 1) return toast('Select at least 1 product to approve.', 'error');
     const q = approveModal.quote;
     try {
       if (!demoMode) {
-        await apiRequest(`/api/vendor-quotes/${q.id}/approve`, {
-          method: 'POST',
-          body: JSON.stringify({ approvedQty: qty, sellingPrice: approveModal.sellingPrice, adminNote: approveModal.adminNote })
-        });
+        await apiRequest(`/api/vendor-quotes/${q.id}/approve`, { method: 'POST', body: JSON.stringify({ approvedQty: qty, sellingPrice: approveModal.sellingPrice, adminNote: approveModal.adminNote }) });
         await loadApiData();
       } else {
         setLocalVendorQuotes((prev) => prev.map((x) => x.id === q.id ? { ...x, status: 'APPROVED', approvedQty: qty, adminNote: approveModal.adminNote } : x));
@@ -324,15 +461,13 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
             mrp: Math.round(sell * 1.15), price: sell, costPrice: q.unitPrice, stock: qty,
             lowStockThreshold: 2, status: 'ACTIVE', featured: false, badge: 'New Supply',
             rating: 4.8, reviewsCount: 0, leadTime: '10–14 days', warranty: '10 Years Structural',
-            image: q.image || '/assets/home-container.jpg',
-            colors: [{ name: 'Matte Charcoal', hex: '#282c30' }], addons: [],
-            description: q.description || q.notes || 'Approved vendor supply container.',
-            highlights: ['Verified vendor supply']
+            image: q.image || '/assets/home-container.jpg', colors: [{ name: 'Matte Charcoal', hex: '#282c30' }],
+            addons: [], description: q.description || q.notes || 'Approved vendor supply container.', highlights: ['Verified vendor supply']
           }, ...prev]);
         }
         setLocalVendors((prev) => prev.map((v) => v.id === q.vendorId ? { ...v, pendingPayout: v.pendingPayout + q.unitPrice * qty } : v));
       }
-      toast(`Approved ${qty} unit(s) of ${q.productName}! Stock & payout synced.`, 'success');
+      toast(`Approved ${qty} unit(s)! Stock & vendor payout synced.`, 'success');
       setApproveModal(null);
     } catch (err: any) { toast(err.message, 'error'); }
   };
@@ -341,12 +476,8 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
     e.preventDefault();
     if (!denyModal) return;
     try {
-      if (!demoMode) {
-        await apiRequest(`/api/vendor-quotes/${denyModal.quote.id}/deny`, { method: 'POST', body: JSON.stringify({ adminNote: denyModal.adminNote }) });
-        await loadApiData();
-      } else {
-        setLocalVendorQuotes((prev) => prev.map((x) => x.id === denyModal.quote.id ? { ...x, status: 'DENIED', approvedQty: 0, adminNote: denyModal.adminNote } : x));
-      }
+      if (!demoMode) { await apiRequest(`/api/vendor-quotes/${denyModal.quote.id}/deny`, { method: 'POST', body: JSON.stringify({ adminNote: denyModal.adminNote }) }); await loadApiData(); }
+      else setLocalVendorQuotes((prev) => prev.map((x) => x.id === denyModal.quote.id ? { ...x, status: 'DENIED', approvedQty: 0, adminNote: denyModal.adminNote } : x));
       toast('Vendor quote denied.');
       setDenyModal(null);
     } catch (err: any) { toast(err.message, 'error'); }
@@ -370,8 +501,16 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
         const obj: Vendor = { ...(editingVendor as Vendor), ...payload, id: editingVendor.id || `vnd-${Date.now()}`, rating: editingVendor.rating || 4.8, totalPayout: editingVendor.totalPayout || 0 };
         setLocalVendors((prev) => editingVendor.id ? prev.map((v) => (v.id === obj.id ? obj : v)) : [obj, ...prev]);
       }
-      toast('Vendor saved & synced!', 'success');
+      toast('Vendor saved live!', 'success');
       setEditingVendor(null);
+    } catch (err: any) { toast(err.message, 'error'); }
+  };
+
+  const settleVendor = async (id: string) => {
+    try {
+      if (!demoMode) { await apiRequest(`/api/vendors/${id}/settle`, { method: 'POST' }); await loadApiData(); }
+      else setLocalVendors((prev) => prev.map((v) => v.id === id ? { ...v, totalPayout: v.totalPayout + v.pendingPayout, pendingPayout: 0 } : v));
+      toast('Vendor payout settled!', 'success');
     } catch (err: any) { toast(err.message, 'error'); }
   };
 
@@ -392,9 +531,8 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
         if (localUsers.some((u) => u.email.toLowerCase() === newUser.email.toLowerCase())) return toast('Email already exists.', 'error');
         setLocalUsers((prev) => [{
           id: `usr-${Date.now()}`, name: newUser.name.trim(), email: newUser.email.trim().toLowerCase(),
-          password: newUser.password, role: newUser.role, status: 'ACTIVE',
-          city: newUser.city, phone: newUser.phone, vendorId: newUser.vendorId || null,
-          totalOrders: 0, totalSpent: 0, joinedAt: new Date().toISOString()
+          password: newUser.password, role: newUser.role, status: 'ACTIVE', city: newUser.city, phone: newUser.phone,
+          vendorId: newUser.vendorId || null, totalOrders: 0, totalSpent: 0, joinedAt: new Date().toISOString()
         }, ...prev]);
       }
       toast(`Added ${newUser.role}: ${newUser.name}`, 'success');
@@ -405,21 +543,26 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
   const saveCredentials = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingCreds) return;
-    const patch: any = {
-      name: editingCreds.name.trim(), email: editingCreds.email.trim().toLowerCase(),
-      role: editingCreds.role, status: editingCreds.status, vendorId: editingCreds.vendorId || null
-    };
+    const patch: any = { name: editingCreds.name.trim(), email: editingCreds.email.trim().toLowerCase(), role: editingCreds.role, status: editingCreds.status, vendorId: editingCreds.vendorId || null };
     if (editingCreds.password.trim()) patch.password = editingCreds.password.trim();
     try {
       if (!demoMode) { await apiRequest(`/api/users/${editingCreds.id}`, { method: 'PATCH', body: JSON.stringify(patch) }); await loadApiData(); }
-      else setLocalUsers((prev) => prev.map((u) => (u.id === editingCreds.id ? { ...u, ...patch, password: patch.password || u.password } : u)));
-      toast('Employee/user credentials updated live!', 'success');
+      else setLocalUsers((prev) => prev.map((u) => u.id === editingCreds.id ? { ...u, ...patch, password: patch.password || u.password } : u));
+      toast('Credentials & role updated live!', 'success');
       setEditingCreds(null);
     } catch (err: any) { toast(err.message, 'error'); }
   };
 
+  const updateUserRoleQuick = async (id: string, role: UserRole) => {
+    try {
+      if (!demoMode) { await apiRequest(`/api/users/${id}`, { method: 'PATCH', body: JSON.stringify({ role }) }); await loadApiData(); }
+      else setLocalUsers((prev) => prev.map((u) => u.id === id ? { ...u, role } : u));
+      toast(`Role changed to ${role}`, 'success');
+    } catch (err: any) { toast(err.message, 'error'); }
+  };
+
   const deleteUser = async (id: string) => {
-    if (id === user.id) return toast('Cannot delete your own active account.', 'error');
+    if (id === user.id) return toast('Cannot delete your active account.', 'error');
     if (!confirm('Remove this user account?')) return;
     try {
       if (!demoMode) { await apiRequest(`/api/users/${id}`, { method: 'DELETE' }); await loadApiData(); }
@@ -431,239 +574,173 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
   const changeOwnPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (pwForm.newPassword !== pwForm.confirmPassword) return toast('Passwords do not match.', 'error');
-    if (pwForm.newPassword.length < 6) return toast('Password must be at least 6 characters.', 'error');
+    if (pwForm.newPassword.length < 6) return toast('Minimum 6 characters.', 'error');
     try {
-      if (!demoMode) {
-        await apiRequest('/api/auth/change-password', { method: 'PATCH', body: JSON.stringify({ currentPassword: pwForm.currentPassword, newPassword: pwForm.newPassword }) });
-      } else {
+      if (!demoMode) await apiRequest('/api/auth/change-password', { method: 'PATCH', body: JSON.stringify({ currentPassword: pwForm.currentPassword, newPassword: pwForm.newPassword }) });
+      else {
         const me = localUsers.find((u) => u.id === user.id);
-        if (!me || me.password !== pwForm.currentPassword) return toast('Current password is incorrect.', 'error');
+        if (!me || me.password !== pwForm.currentPassword) return toast('Current password incorrect.', 'error');
         setLocalUsers((prev) => prev.map((u) => u.id === user.id ? { ...u, password: pwForm.newPassword } : u));
       }
-      toast('Password updated successfully!', 'success');
+      toast('Password updated!', 'success');
       setPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
     } catch (err: any) { toast(err.message, 'error'); }
   };
 
-  const updateContact = async (id: string, patch: Partial<ContactQuery>) => {
-    try {
-      if (!demoMode) { await apiRequest(`/api/contacts/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }); await loadApiData(); }
-      else setLocalContacts((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
-      toast('Inquiry updated', 'success');
-    } catch (err: any) { toast(err.message, 'error'); }
-  };
-
-  const deleteContact = async (id: string) => {
-    try {
-      if (!demoMode) { await apiRequest(`/api/contacts/${id}`, { method: 'DELETE' }); await loadApiData(); }
-      else setLocalContacts((prev) => prev.filter((c) => c.id !== id));
-    } catch (err: any) { toast(err.message, 'error'); }
-  };
-
-  const updateOrder = async (id: string, patch: Partial<Order>) => {
-    try {
-      if (!demoMode) { await apiRequest(`/api/orders/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }); await loadApiData(); }
-      else setLocalOrders((prev) => prev.map((o) => (o.id === id ? { ...o, ...patch } : o)));
-      toast('Order updated', 'success');
-    } catch (err: any) { toast(err.message, 'error'); }
-  };
-
-  const applyBulkPrice = async () => {
-    const val = Number(bulkVal);
-    if (!val) return toast('Enter a non-zero number.', 'error');
-    try {
-      if (!demoMode) { await apiRequest('/api/products/bulk-price', { method: 'POST', body: JSON.stringify({ scope: bulkScope, type: bulkType, value: val }) }); await loadApiData(); }
-      else setLocalProducts((prev) => prev.map((p) => {
-        const match = bulkScope === 'all' || (bulkScope.startsWith('cat:') && p.categoryId === bulkScope.slice(4)) || (bulkScope.startsWith('vnd:') && p.vendorId === bulkScope.slice(4));
-        if (!match) return p;
-        return { ...p, price: Math.max(100, bulkType === 'pct' ? Math.round(p.price * (1 + val / 100)) : Math.round(p.price + val)) };
-      }));
-      toast('Bulk prices updated live!', 'success');
-      setBulkVal('');
-    } catch (err: any) { toast(err.message, 'error'); }
-  };
-
-  const filteredUsers = activeUsers.filter((u) => {
-    if (userFilter === 'employees' && u.role === 'CUSTOMER') return false;
-    if (userFilter === 'customers' && u.role !== 'CUSTOMER') return false;
-    const q = userSearch.trim().toLowerCase();
-    return !q || `${u.name} ${u.email} ${u.role} ${u.city} ${u.phone}`.toLowerCase().includes(q);
-  });
-
-  const filteredProds = activeProducts.filter((p) => {
-    const q = prodSearch.trim().toLowerCase();
-    return !q || `${p.name} ${p.sku} ${p.categoryId}`.toLowerCase().includes(q);
-  });
-
-  const filteredContacts = activeContacts.filter((c) => {
-    const q = contactSearch.trim().toLowerCase();
-    return !q || `${c.name} ${c.email} ${c.subject} ${c.message}`.toLowerCase().includes(q);
-  });
-
-  const handleProdFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    const r = new FileReader();
-    r.onload = (ev) => {
-      const img = new Image();
-      img.onload = () => {
-        const c = document.createElement('canvas');
-        const s = Math.min(1, 900 / img.width);
-        c.width = img.width * s; c.height = img.height * s;
-        c.getContext('2d')?.drawImage(img, 0, 0, c.width, c.height);
-        setEditingProd((p) => ({ ...p, image: c.toDataURL('image/jpeg', 0.8) }));
-      };
-      img.src = String(ev.target?.result || '');
-    };
-    r.readAsDataURL(f);
-  };
-
+  const staffList = activeUsers.filter((u) => u.role !== 'CUSTOMER');
+  const customerList = activeUsers.filter((u) => u.role === 'CUSTOMER');
+  const filteredCustomers = customerList.filter((u) => !userSearch.trim() || `${u.name} ${u.email} ${u.city} ${u.phone}`.toLowerCase().includes(userSearch.trim().toLowerCase()));
+  const filteredStaff = staffList.filter((u) => !userSearch.trim() || `${u.name} ${u.email} ${u.role} ${u.city}`.toLowerCase().includes(userSearch.trim().toLowerCase()));
+  const filteredProds = activeProducts.filter((p) => !prodSearch.trim() || `${p.name} ${p.sku} ${p.categoryId}`.toLowerCase().includes(prodSearch.trim().toLowerCase()));
+  const filteredContacts = activeContacts.filter((c) => !contactSearch.trim() || `${c.name} ${c.email} ${c.subject} ${c.message}`.toLowerCase().includes(contactSearch.trim().toLowerCase()));
+  const vendorListedItems = selectedVendorFilter === 'all' ? allProducts : allProducts.filter((p) => p.vendorId === selectedVendorFilter);
   const totalRevenue = activeOrders.filter((o) => o.status !== 'CANCELLED').reduce((s, o) => s + o.total, 0);
 
   return (
-    <div className="grid min-h-screen bg-[#f4f2ee] lg:grid-cols-[252px_1fr]">
-      <aside className="flex flex-col bg-[#111315] text-[#b9bec4] no-print">
-        <div className="flex items-center gap-2.5 border-b border-white/10 p-5 text-white">
-          <div className="grid h-9 w-9 place-items-center rounded-lg bg-[#1c1f22] font-display text-lg font-bold text-[#e4c192] border border-[#e4c192]/30">A</div>
-          <div className="leading-tight">
-            <strong className="block font-display text-lg">{settings.storeName}</strong>
-            <span className="text-[10px] uppercase tracking-widest text-[#e4c192]">{isVendor ? 'Vendor Portal' : 'Admin Console'}</span>
+    <div className="flex min-h-screen bg-[#f4f2ee]">
+      {/* Mobile Sidebar Backdrop */}
+      {sidebarOpen && <div className="fixed inset-0 z-30 bg-black/50 lg:hidden" onClick={() => setSidebarOpen(false)} />}
+
+      {/* Left Sidebar with Grouped Collapsible Sub-Menus */}
+      <aside className={`fixed inset-y-0 left-0 z-40 flex w-[268px] shrink-0 flex-col bg-[#111315] text-[#c4c9cf] transition-transform lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 no-print ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+        <div className="flex items-center justify-between border-b border-white/10 px-4 py-4 text-white">
+          <div className="flex items-center gap-2.5">
+            <div className="grid h-9 w-9 place-items-center rounded-lg border border-[#e4c192]/35 bg-[#1c1f22] font-display text-lg font-bold text-[#e4c192]">A</div>
+            <div className="leading-tight">
+              <strong className="block font-display text-lg">{settings.storeName}</strong>
+              <span className="text-[10px] uppercase tracking-widest text-[#e4c192]">{isVendor ? 'Vendor Menu' : 'Admin Menu'}</span>
+            </div>
           </div>
+          <button onClick={() => setSidebarOpen(false)} className="rounded p-1 hover:bg-white/10 lg:hidden"><X className="h-4 w-4" /></button>
         </div>
-        <nav className="flex-1 space-y-0.5 p-2.5 overflow-y-auto">
-          {navItems.filter((n) => (!n.adminOnly || isAdmin) && (!n.vendorOnly || isVendor)).map(({ id, label, icon: Icon, badge }) => (
-            <button
-              key={id}
-              onClick={() => setTab(id)}
-              className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium transition cursor-pointer ${
-                tab === id ? 'bg-[#1f2328] text-white border-l-2 border-[#b8864b]' : 'hover:bg-white/5 hover:text-white'
-              }`}
-            >
-              <span className="flex items-center gap-2.5"><Icon className="h-4 w-4 shrink-0" /><span>{label}</span></span>
-              {badge && badge > 0 ? <span className="rounded-full bg-[#b8864b] px-1.5 py-0.5 text-[10px] font-bold text-white">{badge}</span> : null}
-            </button>
-          ))}
+
+        <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-1">
+          <button
+            onClick={() => selectView('dashboard')}
+            className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-xs font-semibold transition cursor-pointer ${
+              view === 'dashboard' ? 'bg-[#b8864b] text-white' : 'hover:bg-white/5 hover:text-white'
+            }`}
+          >
+            <LayoutDashboard className="h-4 w-4" />
+            <span>{isVendor ? 'Vendor Dashboard' : 'Dashboard Overview'}</span>
+          </button>
+
+          {groups.map((grp) => {
+            const Icon = grp.icon;
+            const expanded = Boolean(openGroups[grp.id]);
+            const hasActiveChild = grp.children.some((c) => c.id === view);
+            const totalBadge = grp.children.reduce((s, c) => s + (c.badge || 0), 0);
+            return (
+              <div key={grp.id} className="pt-1">
+                <button
+                  onClick={() => setOpenGroups((prev) => ({ ...prev, [grp.id]: !prev[grp.id] }))}
+                  className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-semibold transition cursor-pointer ${
+                    hasActiveChild ? 'bg-white/8 text-white' : 'hover:bg-white/5 hover:text-white'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon className="h-4 w-4 text-[#e4c192]" />
+                    <span>{grp.label}</span>
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    {!expanded && totalBadge > 0 && <span className="rounded-full bg-[#b8864b] px-1.5 py-0.5 text-[9px] font-bold text-white">{totalBadge}</span>}
+                    {expanded ? <ChevronDown className="h-3.5 w-3.5 opacity-70" /> : <ChevronRight className="h-3.5 w-3.5 opacity-70" />}
+                  </span>
+                </button>
+                {expanded && (
+                  <div className="ml-4 mt-0.5 space-y-0.5 border-l border-white/10 pl-2.5">
+                    {grp.children.map((ch) => (
+                      <button
+                        key={ch.id}
+                        onClick={() => selectView(ch.id)}
+                        className={`flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-[12px] transition cursor-pointer ${
+                          view === ch.id ? 'bg-[#1f2328] font-semibold text-[#e4c192]' : 'text-[#9fa6ae] hover:bg-white/5 hover:text-white'
+                        }`}
+                      >
+                        <span>{ch.label}</span>
+                        {ch.badge && ch.badge > 0 ? <span className="rounded-full bg-[#b8864b] px-1.5 py-0.5 text-[9px] font-bold text-white">{ch.badge}</span> : null}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </nav>
+
         <div className="space-y-2 border-t border-white/10 p-3">
-          <Link to="/" className="flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/5 py-2 text-xs font-semibold text-white hover:bg-white/10"><ExternalLink className="h-3.5 w-3.5" /> Live Storefront</Link>
-          <button onClick={logout} className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-red-900/30 py-2 text-xs font-semibold text-red-200 hover:bg-red-900/50 cursor-pointer"><LogOut className="h-3.5 w-3.5" /> Sign Out</button>
+          <Link to="/" className="flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/5 py-2 text-xs font-semibold text-white hover:bg-white/10">
+            <ExternalLink className="h-3.5 w-3.5" /> View Storefront
+          </Link>
+          <button onClick={logout} className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-red-900/30 py-2 text-xs font-semibold text-red-200 hover:bg-red-900/50 cursor-pointer">
+            <LogOut className="h-3.5 w-3.5" /> Sign Out
+          </button>
         </div>
       </aside>
 
-      <div className="min-w-0">
-        <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-[#e5dfd5] bg-white px-6 py-3.5 no-print">
-          <div>
-            <h1 className="font-display text-2xl font-bold capitalize">{tab.replace('-', ' ')}</h1>
-            <p className="flex items-center gap-1.5 text-xs text-[#2e6b4f] font-medium">
-              <RefreshCw className="h-3 w-3" /> {demoMode ? 'Real-Time Sync Active (all tabs & roles)' : 'Live MySQL Real-Time Sync'}
-            </p>
+      {/* Main Content Area */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-[#e5dfd5] bg-white px-5 py-3.5 no-print">
+          <div className="flex items-center gap-3">
+            <button onClick={() => setSidebarOpen(true)} className="rounded-lg border border-[#e5dfd5] p-2 lg:hidden"><Menu className="h-4 w-4" /></button>
+            <div>
+              <h1 className="font-display text-2xl font-bold capitalize leading-tight">{view.replace(/-/g, ' ')}</h1>
+              <p className="flex items-center gap-1.5 text-[11px] font-medium text-[#2e6b4f]">
+                <RefreshCw className="h-3 w-3" /> {demoMode ? 'Real-Time Sync Active (all tabs & roles)' : 'Live MySQL Real-Time Sync'}
+              </p>
+            </div>
           </div>
           <div className="flex items-center gap-2">
             <span className="rounded-full bg-[#f5ecdf] px-3 py-1 text-xs font-bold text-[#926632]">{user.name} ({user.role})</span>
-            <button onClick={() => setEditingProd({ categoryId: 'home', status: 'ACTIVE', mrp: 380000, price: 325000, costPrice: 210000, stock: 5, lowStockThreshold: 2, image: '/assets/home-container.jpg' })} className="inline-flex items-center gap-1.5 rounded-lg bg-[#b8864b] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#926632] cursor-pointer">
-              <Plus className="h-4 w-4" /> List Product
+            <button onClick={() => selectView('product-post')} className="inline-flex items-center gap-1.5 rounded-lg bg-[#b8864b] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#926632] cursor-pointer">
+              <Plus className="h-4 w-4" /> Post Product
             </button>
           </div>
         </header>
 
-        <main className="p-6 space-y-5">
-          {/* OVERVIEW — Operational Tables ONLY (No added snaps clutter!) */}
-          {tab === 'dashboard' && (
+        <main className="p-5 sm:p-6 space-y-5">
+          {/* OVERVIEW */}
+          {view === 'dashboard' && (
             <>
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <div className="rounded-xl border border-[#e5dfd5] bg-white p-4"><p className="text-[11px] font-bold uppercase text-[#7a7f84]">Revenue</p><p className="font-display text-3xl font-bold">{formatMoney(totalRevenue, settings.currency)}</p><p className="text-xs text-[#7a7f84]">{activeOrders.length} orders</p></div>
-                <div className="rounded-xl border border-[#e5dfd5] bg-white p-4"><p className="text-[11px] font-bold uppercase text-[#7a7f84]">{isVendor ? 'My Products' : 'Products Listed'}</p><p className="font-display text-3xl font-bold">{activeProducts.length}</p><p className="text-xs text-[#2e6b4f] font-semibold">Live pricing active</p></div>
-                <div className="rounded-xl border border-[#e5dfd5] bg-white p-4 cursor-pointer hover:border-[#b8864b]" onClick={() => setTab('vendor-quotes')}><p className="text-[11px] font-bold uppercase text-[#7a7f84]">Pending Vendor Quotes</p><p className="font-display text-3xl font-bold text-amber-700">{pendingVendorQuotes.length}</p><p className="text-xs text-[#7a7f84]">Click to review →</p></div>
-                <div className="rounded-xl border border-[#e5dfd5] bg-white p-4 cursor-pointer hover:border-[#b8864b]" onClick={() => isAdmin && setTab('contacts')}><p className="text-[11px] font-bold uppercase text-[#7a7f84]">{isVendor ? 'Approved Stock Qty' : 'Open Contact Queries'}</p><p className="font-display text-3xl font-bold">{isVendor ? activeVendorQuotes.filter((q) => q.status === 'APPROVED').reduce((s, q) => s + q.approvedQty, 0) : openContacts.length}</p><p className="text-xs text-[#7a7f84]">{isVendor ? 'From approved quotes' : 'From Reach Us form'}</p></div>
+                <div className="rounded-xl border border-[#e5dfd5] bg-white p-4 cursor-pointer hover:border-[#b8864b]" onClick={() => selectView('products-list')}><p className="text-[11px] font-bold uppercase text-[#7a7f84]">{isVendor ? 'My Listed Products' : 'Total Products'}</p><p className="font-display text-3xl font-bold">{activeProducts.length}</p><p className="text-xs text-[#2e6b4f] font-semibold">Manage products →</p></div>
+                <div className="rounded-xl border border-[#e5dfd5] bg-white p-4 cursor-pointer hover:border-[#b8864b]" onClick={() => selectView('vendor-quotes')}><p className="text-[11px] font-bold uppercase text-[#7a7f84]">Pending Vendor Quotes</p><p className="font-display text-3xl font-bold text-amber-700">{pendingVendorQuotes.length}</p><p className="text-xs text-[#7a7f84]">Review quotes →</p></div>
+                <div className="rounded-xl border border-[#e5dfd5] bg-white p-4 cursor-pointer hover:border-[#b8864b]" onClick={() => selectView(isAdmin ? 'contacts' : 'payouts')}><p className="text-[11px] font-bold uppercase text-[#7a7f84]">{isAdmin ? 'Contact Queries' : 'Pending Payout'}</p><p className="font-display text-3xl font-bold">{isAdmin ? openContacts.length : formatMoney(myVendorObj?.pendingPayout || 0, settings.currency)}</p><p className="text-xs text-[#7a7f84]">{isAdmin ? 'From Reach Us form' : 'Commission & balance'}</p></div>
               </div>
 
-              {/* Product List & Pricing Table */}
               <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-hidden">
                 <div className="flex items-center justify-between border-b border-[#e5dfd5] px-5 py-3">
-                  <h3 className="text-sm font-bold">Product List & Pricing</h3>
-                  <button onClick={() => setTab('products')} className="text-xs font-semibold text-[#926632] hover:underline">Manage All →</button>
+                  <h3 className="text-sm font-bold">{isVendor ? 'My Listed Products & Pricing' : 'Product List & Pricing'}</h3>
+                  <button onClick={() => selectView('products-list')} className="text-xs font-semibold text-[#926632] hover:underline">Manage All →</button>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">SKU</th><th className="p-3">Product</th><th className="p-3">Category</th><th className="p-3">MRP</th><th className="p-3">Selling Price</th><th className="p-3">Cost</th><th className="p-3">Stock</th><th className="p-3">Status</th></tr></thead>
+                    <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">SKU</th><th className="p-3">Product</th><th className="p-3">Category</th><th className="p-3">Price</th><th className="p-3">Cost</th><th className="p-3">Stock</th><th className="p-3">Status</th></tr></thead>
                     <tbody className="divide-y divide-[#efeae1]">
                       {activeProducts.slice(0, 8).map((p) => (
-                        <tr key={p.id}>
-                          <td className="p-3 font-mono text-[11px]">{p.sku}</td>
-                          <td className="p-3 font-bold">{p.name}</td>
-                          <td className="p-3 uppercase text-[11px]">{p.categoryId}</td>
-                          <td className="p-3">{formatMoney(p.mrp, settings.currency)}</td>
-                          <td className="p-3 font-bold">{formatMoney(p.price, settings.currency)}</td>
-                          <td className="p-3">{formatMoney(p.costPrice || 0, settings.currency)}</td>
-                          <td className="p-3 font-bold">{p.stock}</td>
-                          <td className="p-3"><Badge value={p.status} /></td>
-                        </tr>
+                        <tr key={p.id}><td className="p-3 font-mono">{p.sku}</td><td className="p-3 font-bold">{p.name}</td><td className="p-3 uppercase">{p.categoryId}</td><td className="p-3 font-bold">{formatMoney(p.price, settings.currency)}</td><td className="p-3">{formatMoney(p.costPrice || 0, settings.currency)}</td><td className="p-3 font-bold">{p.stock}</td><td className="p-3"><Badge value={p.status} /></td></tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
               </div>
-
-              {isAdmin && (
-                <div className="grid gap-4 lg:grid-cols-2">
-                  {/* Pending Vendor Quotes */}
-                  <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-hidden">
-                    <div className="flex items-center justify-between border-b border-[#e5dfd5] px-5 py-3">
-                      <h3 className="text-sm font-bold">Vendor Quotes Awaiting Approval ({pendingVendorQuotes.length})</h3>
-                      <button onClick={() => setTab('vendor-quotes')} className="text-xs font-semibold text-[#926632] hover:underline">Open Queue →</button>
-                    </div>
-                    <div className="divide-y divide-[#efeae1] text-xs">
-                      {pendingVendorQuotes.length === 0 ? <p className="p-4 text-[#7a7f84]">All vendor quotes processed.</p> : pendingVendorQuotes.slice(0, 4).map((q) => (
-                        <div key={q.id} className="flex items-center justify-between gap-3 p-3.5">
-                          <div><strong>{q.productName}</strong><div className="text-[#7a7f84]">{q.vendorName} • {formatMoney(q.unitPrice, settings.currency)}/unit • Proposed {q.proposedQty}</div></div>
-                          <div className="flex gap-1.5">
-                            <button onClick={() => setApproveModal({ quote: q, qty: q.proposedQty, sellingPrice: Math.round(q.unitPrice * 1.38), adminNote: '' })} className="rounded-lg bg-emerald-600 px-2.5 py-1 font-semibold text-white">Approve</button>
-                            <button onClick={() => setDenyModal({ quote: q, adminNote: '' })} className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 font-semibold text-red-700">Deny</button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Latest Contact / Reach Us Queries */}
-                  <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-hidden">
-                    <div className="flex items-center justify-between border-b border-[#e5dfd5] px-5 py-3">
-                      <h3 className="text-sm font-bold">Contact / Reach Us Queries ({openContacts.length} open)</h3>
-                      <button onClick={() => setTab('contacts')} className="text-xs font-semibold text-[#926632] hover:underline">View All →</button>
-                    </div>
-                    <div className="divide-y divide-[#efeae1] text-xs">
-                      {activeContacts.slice(0, 4).map((c) => (
-                        <div key={c.id} className="flex items-center justify-between gap-3 p-3.5">
-                          <div className="min-w-0"><strong className="truncate block">{c.subject}</strong><div className="text-[#7a7f84]">{c.name} ({c.email})</div></div>
-                          <Badge value={c.status} />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
             </>
           )}
 
-          {/* PRODUCTS & INLINE PRICING */}
-          {tab === 'products' && (
+          {/* ALL PRODUCTS & PRICING */}
+          {view === 'products-list' && (
             <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-hidden">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5dfd5] px-5 py-3.5">
-                <div className="relative">
-                  <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-[#7a7f84]" />
-                  <input value={prodSearch} onChange={(e) => setProdSearch(e.target.value)} placeholder="Search SKU, product..." className="h-8 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] pl-8 pr-3 text-xs" />
-                </div>
+                <div className="relative"><Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-[#7a7f84]" /><input value={prodSearch} onChange={(e) => setProdSearch(e.target.value)} placeholder="Search SKU, product..." className="h-8 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] pl-8 pr-3 text-xs" /></div>
                 <div className="flex gap-2">
-                  <button onClick={() => exportCsv(activeProducts, [
-                    { label: 'SKU', get: (p) => p.sku }, { label: 'Name', get: (p) => p.name }, { label: 'Category', get: (p) => p.categoryId },
-                    { label: 'MRP', get: (p) => p.mrp }, { label: 'Price', get: (p) => p.price }, { label: 'Cost', get: (p) => p.costPrice || 0 }, { label: 'Stock', get: (p) => p.stock }
-                  ], 'aditya-decor-products.csv')} className="inline-flex items-center gap-1 rounded-lg border border-[#e5dfd5] px-3 py-1.5 text-xs font-semibold"><Download className="h-3.5 w-3.5" /> CSV</button>
-                  <button onClick={() => setEditingProd({ categoryId: 'home', status: 'ACTIVE', mrp: 380000, price: 325000, costPrice: 210000, stock: 5, lowStockThreshold: 2, image: '/assets/home-container.jpg' })} className="rounded-lg bg-[#b8864b] px-3 py-1.5 text-xs font-semibold text-white">+ New Product</button>
+                  <button onClick={() => exportCsv(activeProducts, [{ label: 'SKU', get: (p) => p.sku }, { label: 'Name', get: (p) => p.name }, { label: 'Category', get: (p) => p.categoryId }, { label: 'Price', get: (p) => p.price }, { label: 'Stock', get: (p) => p.stock }], 'aditya-decor-products.csv')} className="inline-flex items-center gap-1 rounded-lg border border-[#e5dfd5] px-3 py-1.5 text-xs font-semibold"><Download className="h-3.5 w-3.5" /> CSV</button>
+                  <button onClick={() => selectView('product-post')} className="rounded-lg bg-[#b8864b] px-3 py-1.5 text-xs font-semibold text-white cursor-pointer">+ List Product</button>
                 </div>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">SKU / Name</th><th className="p-3">Category</th><th className="p-3">MRP</th><th className="p-3">Price</th><th className="p-3">Cost</th><th className="p-3">Margin</th><th className="p-3">Stock</th><th className="p-3">Status</th><th className="p-3">Actions</th></tr></thead>
+                  <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">SKU / Name</th><th className="p-3">Category</th><th className="p-3">MRP</th><th className="p-3">Selling Price</th><th className="p-3">Cost</th><th className="p-3">Margin</th><th className="p-3">Stock</th><th className="p-3">Status</th><th className="p-3">Actions</th></tr></thead>
                   <tbody className="divide-y divide-[#efeae1]">
                     {filteredProds.map((p) => {
                       const cost = Number(p.costPrice || 0);
@@ -679,8 +756,8 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
                           <td className="p-3 font-bold">{p.stock}</td>
                           <td className="p-3"><Badge value={p.status} /></td>
                           <td className="p-3 flex gap-1.5">
-                            <button onClick={() => setEditingProd(p)} className="rounded border border-[#e5dfd5] p-1.5" aria-label="Edit"><Pencil className="h-3.5 w-3.5" /></button>
-                            <button onClick={() => deleteProduct(p.id)} className="rounded border border-red-200 bg-red-50 p-1.5 text-red-700" aria-label="Delete"><Trash2 className="h-3.5 w-3.5" /></button>
+                            <button onClick={() => openEditProduct(p)} className="rounded border border-[#e5dfd5] p-1.5"><Pencil className="h-3.5 w-3.5" /></button>
+                            <button onClick={() => deleteProduct(p.id)} className="rounded border border-red-200 bg-red-50 p-1.5 text-red-700"><Trash2 className="h-3.5 w-3.5" /></button>
                           </td>
                         </tr>
                       );
@@ -691,251 +768,80 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
             </div>
           )}
 
-          {/* VENDOR QUOTES — Vendor submits, Admin Approves (MUST select qty!) / Denies */}
-          {tab === 'vendor-quotes' && (
-            <div className="space-y-4">
-              {isVendor && (
-                <form onSubmit={submitVendorQuote} className="rounded-xl border border-[#e5dfd5] bg-white p-5 space-y-3 text-xs">
-                  <h3 className="text-sm font-bold">Send Product Supply Quote to Admin</h3>
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    <select value={vqForm.productId} onChange={(e) => setVqForm({ ...vqForm, productId: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2">
-                      <option value="">+ Propose Brand-New Product</option>
-                      {activeProducts.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.sku})</option>)}
-                    </select>
-                    {!vqForm.productId && (
-                      <>
-                        <input required placeholder="New Product Name *" value={vqForm.productName} onChange={(e) => setVqForm({ ...vqForm, productName: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-                        <select value={vqForm.categoryId} onChange={(e) => setVqForm({ ...vqForm, categoryId: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2">
-                          {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                        </select>
-                      </>
-                    )}
-                    <input type="number" required min={1} placeholder="Unit Quote Price *" value={vqForm.unitPrice} onChange={(e) => setVqForm({ ...vqForm, unitPrice: Number(e.target.value) })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-                    <input type="number" required min={1} placeholder="Proposed Qty *" value={vqForm.proposedQty} onChange={(e) => setVqForm({ ...vqForm, proposedQty: Number(e.target.value) })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-                    <input placeholder="Size (e.g. 20 ft)" value={vqForm.size} onChange={(e) => setVqForm({ ...vqForm, size: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-                  </div>
-                  <input placeholder="Quote notes, delivery timeframe, or batch discount..." value={vqForm.notes} onChange={(e) => setVqForm({ ...vqForm, notes: e.target.value })} className="w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-                  <button type="submit" className="inline-flex items-center gap-1.5 rounded-lg bg-[#b8864b] px-4 py-2 font-semibold text-white cursor-pointer"><Send className="h-3.5 w-3.5" /> Submit Quote to Admin</button>
-                </form>
-              )}
-
-              <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">Quote #</th><th className="p-3">Vendor</th><th className="p-3">Product</th><th className="p-3">Unit Price</th><th className="p-3">Proposed / Approved Qty</th><th className="p-3">Notes</th><th className="p-3">Status</th>{isAdmin && <th className="p-3">Action</th>}</tr></thead>
-                  <tbody className="divide-y divide-[#efeae1]">
-                    {activeVendorQuotes.map((q) => (
-                      <tr key={q.id}>
-                        <td className="p-3 font-mono font-bold">{q.quoteNumber}<div className="font-sans font-normal text-[10px] text-[#7a7f84]">{formatDate(q.createdAt)}</div></td>
-                        <td className="p-3 font-semibold">{q.vendorName}</td>
-                        <td className="p-3"><strong>{q.productName}</strong><div className="text-[10px] text-[#7a7f84]">{q.categoryId} • {q.size} {q.productId ? '(Existing)' : '(New Product)'}</div></td>
-                        <td className="p-3 font-bold">{formatMoney(q.unitPrice, settings.currency)}</td>
-                        <td className="p-3">{q.proposedQty} proposed{q.approvedQty > 0 && <div className="font-bold text-emerald-700">{q.approvedQty} approved</div>}</td>
-                        <td className="p-3 max-w-xs">{q.notes}{q.adminNote && <div className="mt-1 font-semibold text-[#926632]">Admin: {q.adminNote}</div>}</td>
-                        <td className="p-3"><Badge value={q.status} /></td>
-                        {isAdmin && (
-                          <td className="p-3">
-                            {q.status === 'PENDING' ? (
-                              <div className="flex gap-1.5">
-                                <button onClick={() => setApproveModal({ quote: q, qty: q.proposedQty, sellingPrice: Math.round(q.unitPrice * 1.38), adminNote: '' })} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 font-semibold text-white cursor-pointer"><CheckCircle2 className="h-3.5 w-3.5" /> Approve</button>
-                                <button onClick={() => setDenyModal({ quote: q, adminNote: '' })} className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 font-semibold text-red-700 cursor-pointer"><XCircle className="h-3.5 w-3.5" /> Deny</button>
-                              </div>
-                            ) : <span className="text-[#7a7f84]">Processed</span>}
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+          {/* DEDICATED PRODUCT LISTING / POST PRODUCT PAGE (Admin & Vendor) */}
+          {view === 'product-post' && (
+            <form onSubmit={saveProduct} className="rounded-xl border border-[#e5dfd5] bg-white p-6 space-y-4 text-xs">
+              <div className="flex items-center justify-between border-b border-[#efeae1] pb-3">
+                <div><h2 className="font-display text-2xl font-bold">{prodForm.id ? 'Edit Listed Product' : isVendor ? 'Post New Vendor Product' : 'List New Store Product'}</h2><p className="text-[#7a7f84]">Changes publish in real time to the storefront, Admin, and Vendor menus.</p></div>
+                {prodForm.id && <button type="button" onClick={() => setProdForm({ ...EMPTY_PROD_FORM })} className="rounded-lg border border-[#e5dfd5] px-3 py-1.5 font-semibold">+ Switch to New</button>}
               </div>
-            </div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <label className="block"><span className="font-bold text-[#7a7f84]">Product Name *</span><input required value={prodForm.name} onChange={(e) => setProdForm({ ...prodForm, name: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+                <label className="block"><span className="font-bold text-[#7a7f84]">SKU *</span><input required value={prodForm.sku} onChange={(e) => setProdForm({ ...prodForm, sku: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+                <label className="block"><span className="font-bold text-[#7a7f84]">Category</span><select value={prodForm.categoryId} onChange={(e) => setProdForm({ ...prodForm, categoryId: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2">{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+                {isAdmin && (
+                  <label className="block"><span className="font-bold text-[#7a7f84]">Assign Vendor</span><select value={prodForm.vendorId} onChange={(e) => setProdForm({ ...prodForm, vendorId: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2">{activeVendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
+                )}
+                <label className="block"><span className="font-bold text-[#7a7f84]">MRP</span><input type="number" value={prodForm.mrp} onChange={(e) => setProdForm({ ...prodForm, mrp: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+                <label className="block"><span className="font-bold text-[#7a7f84]">Selling Price *</span><input type="number" required value={prodForm.price} onChange={(e) => setProdForm({ ...prodForm, price: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 font-bold" /></label>
+                <label className="block"><span className="font-bold text-[#7a7f84]">Cost Price</span><input type="number" value={prodForm.costPrice} onChange={(e) => setProdForm({ ...prodForm, costPrice: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+                <label className="block"><span className="font-bold text-[#7a7f84]">Stock Qty</span><input type="number" value={prodForm.stock} onChange={(e) => setProdForm({ ...prodForm, stock: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+                <label className="block"><span className="font-bold text-[#7a7f84]">Status</span><select value={prodForm.status} onChange={(e) => setProdForm({ ...prodForm, status: e.target.value as Product['status'] })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2"><option value="ACTIVE">ACTIVE (Live)</option><option value="DRAFT">DRAFT (Hidden)</option></select></label>
+                <label className="block"><span className="font-bold text-[#7a7f84]">Size</span><input value={prodForm.size} onChange={(e) => setProdForm({ ...prodForm, size: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+                <label className="block"><span className="font-bold text-[#7a7f84]">Dimensions</span><input value={prodForm.dimensions} onChange={(e) => setProdForm({ ...prodForm, dimensions: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+                <label className="block"><span className="font-bold text-[#7a7f84]">Material</span><input value={prodForm.material} onChange={(e) => setProdForm({ ...prodForm, material: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+                <label className="block"><span className="font-bold text-[#7a7f84]">Lead Time</span><input value={prodForm.leadTime} onChange={(e) => setProdForm({ ...prodForm, leadTime: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+                <label className="block"><span className="font-bold text-[#7a7f84]">Warranty</span><input value={prodForm.warranty} onChange={(e) => setProdForm({ ...prodForm, warranty: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+                <label className="block"><span className="font-bold text-[#7a7f84]">Badge</span><input value={prodForm.badge} onChange={(e) => setProdForm({ ...prodForm, badge: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+              </div>
+              <div className="flex gap-2">
+                <input value={prodForm.image} onChange={(e) => setProdForm({ ...prodForm, image: e.target.value })} placeholder="Image URL" className="flex-1 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
+                <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#e5dfd5] px-3 py-2 font-semibold hover:bg-[#f2eee7]"><Upload className="h-3.5 w-3.5" /> Upload Image<input type="file" accept="image/*" hidden onChange={handleProdFile} /></label>
+              </div>
+              <label className="block"><span className="font-bold text-[#7a7f84]">Description</span><textarea rows={3} value={prodForm.description} onChange={(e) => setProdForm({ ...prodForm, description: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <label className="block"><span className="font-bold text-[#7a7f84]">Colors (Name|#hex per line)</span><textarea rows={3} value={prodForm.colorsText} onChange={(e) => setProdForm({ ...prodForm, colorsText: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+                <label className="block"><span className="font-bold text-[#7a7f84]">Add-ons (Name|price per line)</span><textarea rows={3} value={prodForm.addonsText} onChange={(e) => setProdForm({ ...prodForm, addonsText: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+                <label className="block"><span className="font-bold text-[#7a7f84]">Highlights (one per line)</span><textarea rows={3} value={prodForm.highlightsText} onChange={(e) => setProdForm({ ...prodForm, highlightsText: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+              </div>
+              <div className="flex items-center justify-between pt-2">
+                <label className="inline-flex items-center gap-2 font-semibold"><input type="checkbox" checked={prodForm.featured} onChange={(e) => setProdForm({ ...prodForm, featured: e.target.checked })} /> Feature at top of storefront</label>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setView('products-list')} className="rounded-lg border border-[#e5dfd5] px-4 py-2 font-semibold">Cancel</button>
+                  <button type="submit" className="rounded-lg bg-[#b8864b] px-5 py-2 font-semibold text-white cursor-pointer">{prodForm.id ? 'Save Changes' : 'Publish Product Live'}</button>
+                </div>
+              </div>
+            </form>
           )}
 
-          {/* CONTACT / REACH US QUERIES */}
-          {tab === 'contacts' && isAdmin && (
+          {/* VENDOR MANAGEMENT (CRUD) */}
+          {view === 'vendors-list' && isAdmin && (
             <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-hidden">
               <div className="flex items-center justify-between border-b border-[#e5dfd5] px-5 py-3.5">
-                <div className="relative">
-                  <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-[#7a7f84]" />
-                  <input value={contactSearch} onChange={(e) => setContactSearch(e.target.value)} placeholder="Search inquiries..." className="h-8 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] pl-8 pr-3 text-xs" />
-                </div>
-                <span className="text-xs font-semibold text-[#7a7f84]">{filteredContacts.length} total</span>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">From</th><th className="p-3">Subject & Message</th><th className="p-3">Status</th><th className="p-3">Action</th></tr></thead>
-                  <tbody className="divide-y divide-[#efeae1]">
-                    {filteredContacts.map((c) => (
-                      <tr key={c.id}>
-                        <td className="p-3"><strong>{c.name}</strong><div className="text-[#7a7f84]">{c.email}</div><div className="text-[#7a7f84]">{c.phone}</div></td>
-                        <td className="p-3 max-w-md"><strong>{c.subject}</strong><p className="text-[#4e5358] mt-0.5">{c.message}</p><span className="text-[10px] text-[#7a7f84]">{formatDate(c.createdAt)}</span></td>
-                        <td className="p-3">
-                          <select value={c.status} onChange={(e) => updateContact(c.id, { status: e.target.value as ContactQuery['status'] })} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs">
-                            <option value="NEW">NEW</option><option value="IN_PROGRESS">IN PROGRESS</option><option value="RESOLVED">RESOLVED</option>
-                          </select>
-                        </td>
-                        <td className="p-3"><button onClick={() => deleteContact(c.id)} className="rounded border border-red-200 bg-red-50 p-1.5 text-red-700"><Trash2 className="h-3.5 w-3.5" /></button></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* EMPLOYEES, USERS, SEARCH, ROLES & CREDENTIALS */}
-          {tab === 'users' && isAdmin && (
-            <div className="space-y-4">
-              <form onSubmit={createUser} className="rounded-xl border border-[#e5dfd5] bg-white p-5 space-y-3 text-xs">
-                <h3 className="text-sm font-bold">Add Employee or User</h3>
-                <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-6">
-                  <input required placeholder="Full Name *" value={newUser.name} onChange={(e) => setNewUser({ ...newUser, name: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-                  <input required type="email" placeholder="Email *" value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-                  <input required type="password" minLength={6} placeholder="Password (6+)*" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-                  <select value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value as UserRole })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 font-semibold">
-                    <option value="ADMIN">Admin</option><option value="DESIGNER">Website Designer</option><option value="VENDOR">Vendor</option><option value="CUSTOMER">Customer</option>
-                  </select>
-                  <select value={newUser.vendorId} onChange={(e) => setNewUser({ ...newUser, vendorId: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2">
-                    <option value="">Link Vendor (optional)</option>
-                    {activeVendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-                  </select>
-                  <button type="submit" className="rounded-lg bg-[#b8864b] px-4 py-2 font-semibold text-white cursor-pointer">+ Add</button>
-                </div>
-              </form>
-
-              <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-hidden">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5dfd5] px-5 py-3.5">
-                  <div className="flex gap-1.5">
-                    {([['all', 'All Users'], ['employees', 'Employees (Staff)'], ['customers', 'Customers']] as const).map(([k, lbl]) => (
-                      <button key={k} onClick={() => setUserFilter(k)} className={`rounded-full px-3 py-1 text-xs font-semibold cursor-pointer ${userFilter === k ? 'bg-[#141618] text-white' : 'bg-[#f2eee7] text-[#4e5358]'}`}>{lbl}</button>
-                    ))}
-                  </div>
-                  <div className="relative">
-                    <Search className="absolute left-3 top-2 h-3.5 w-3.5 text-[#7a7f84]" />
-                    <input value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="Search name, email, role..." className="h-8 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] pl-8 pr-3 text-xs" />
-                  </div>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">Employee / User</th><th className="p-3">Role</th><th className="p-3">Status</th><th className="p-3">City / Linked Vendor</th><th className="p-3">Actions</th></tr></thead>
-                    <tbody className="divide-y divide-[#efeae1]">
-                      {filteredUsers.map((u) => {
-                        const lv = activeVendors.find((v) => v.id === u.vendorId);
-                        return (
-                          <tr key={u.id}>
-                            <td className="p-3"><strong>{u.name}</strong><div className="text-[#7a7f84]">{u.email}</div></td>
-                            <td className="p-3"><Badge value={u.role} /></td>
-                            <td className="p-3"><Badge value={u.status} /></td>
-                            <td className="p-3">{u.city || '—'}{lv && <div className="text-[10px] font-semibold text-[#926632]">Vendor: {lv.name}</div>}</td>
-                            <td className="p-3 flex gap-1.5">
-                              <button onClick={() => setEditingCreds({ id: u.id, name: u.name, email: u.email, password: '', role: u.role, status: u.status, vendorId: u.vendorId })} className="inline-flex items-center gap-1 rounded-lg border border-[#e5dfd5] px-2.5 py-1 font-semibold hover:bg-[#f2eee7] cursor-pointer">
-                                <KeyRound className="h-3 w-3" /> Edit / Reset Creds
-                              </button>
-                              <button disabled={u.id === user.id} onClick={() => deleteUser(u.id)} className="rounded border border-red-200 bg-red-50 p-1.5 text-red-700 disabled:opacity-40"><Trash2 className="h-3.5 w-3.5" /></button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* VENDORS CRUD */}
-          {tab === 'vendors' && isAdmin && (
-            <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-hidden">
-              <div className="flex items-center justify-between border-b border-[#e5dfd5] px-5 py-3.5">
-                <h3 className="text-sm font-bold">Partner Vendors ({activeVendors.length})</h3>
+                <h3 className="text-sm font-bold">All Partner Vendors ({activeVendors.length})</h3>
                 <button onClick={() => setEditingVendor({ name: '', contactPerson: '', email: '', phone: '', city: '', specialty: '', commissionPercent: 12, status: 'ACTIVE', upiRef: '', pendingPayout: 0 })} className="rounded-lg bg-[#b8864b] px-3 py-1.5 text-xs font-semibold text-white cursor-pointer">+ Create Vendor</button>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">Vendor</th><th className="p-3">Contact</th><th className="p-3">Specialty</th><th className="p-3">Comm %</th><th className="p-3">Pending</th><th className="p-3">Status</th><th className="p-3">Actions</th></tr></thead>
+                  <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">Vendor</th><th className="p-3">Contact</th><th className="p-3">Listed Items</th><th className="p-3">Comm %</th><th className="p-3">Pending</th><th className="p-3">Status</th><th className="p-3">Actions</th></tr></thead>
                   <tbody className="divide-y divide-[#efeae1]">
-                    {activeVendors.map((v) => (
-                      <tr key={v.id}>
-                        <td className="p-3"><strong>{v.name}</strong><div className="text-[#7a7f84]">{v.city}</div></td>
-                        <td className="p-3">{v.contactPerson}<div className="text-[#7a7f84]">{v.email} • {v.phone}</div></td>
-                        <td className="p-3">{v.specialty}</td>
-                        <td className="p-3">{v.commissionPercent}%</td>
-                        <td className="p-3 font-bold">{formatMoney(v.pendingPayout, settings.currency)}</td>
-                        <td className="p-3"><Badge value={v.status} /></td>
-                        <td className="p-3 flex gap-1.5">
-                          <button onClick={() => setEditingVendor(v)} className="rounded border border-[#e5dfd5] p-1.5" aria-label="Edit vendor"><Pencil className="h-3.5 w-3.5" /></button>
-                          <button onClick={() => deleteVendor(v.id)} className="rounded border border-red-200 bg-red-50 p-1.5 text-red-700" aria-label="Delete vendor"><Trash2 className="h-3.5 w-3.5" /></button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* DISCOUNTS & COUPONS */}
-          {tab === 'discounts' && isAdmin && (
-            <div className="grid gap-4 lg:grid-cols-2">
-              <div className="rounded-xl border border-[#e5dfd5] bg-white p-5 space-y-4">
-                <h3 className="text-sm font-bold">Storewide Discount (%)</h3>
-                <div className="flex items-center gap-3">
-                  <input type="range" min={0} max={40} value={settingsDraft.globalDiscountPercent} onChange={(e) => setSettingsDraft({ ...settingsDraft, globalDiscountPercent: Number(e.target.value) })} className="flex-1" />
-                  <strong className="text-lg">{settingsDraft.globalDiscountPercent}%</strong>
-                  <button onClick={async () => { if (!demoMode) await apiRequest('/api/store/settings', { method: 'PATCH', body: JSON.stringify(settingsDraft) }); setLocalSettings(settingsDraft); toast('Discount saved live!', 'success'); }} className="rounded-lg bg-[#b8864b] px-3 py-1.5 text-xs font-semibold text-white">Apply</button>
-                </div>
-                <form onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (!demoMode) { await apiRequest('/api/coupons', { method: 'POST', body: JSON.stringify(newCoupon) }); await loadApiData(); }
-                  else setLocalCoupons((p) => [{ id: `cpn-${Date.now()}`, ...newCoupon, code: newCoupon.code.toUpperCase(), description: '', maxDiscount: 50000, usageLimit: 100, usedCount: 0, expiresAt: '2027-06-30', active: true }, ...p]);
-                  toast('Coupon added!', 'success');
-                  setNewCoupon({ code: '', type: 'PERCENT', value: 10, minOrder: 50000, categoryScope: 'all' });
-                }} className="border-t border-[#e5dfd5] pt-4 space-y-2.5 text-xs">
-                  <div className="grid grid-cols-2 gap-2">
-                    <input required placeholder="CODE" value={newCoupon.code} onChange={(e) => setNewCoupon({ ...newCoupon, code: e.target.value.toUpperCase() })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 uppercase" />
-                    <select value={newCoupon.categoryScope} onChange={(e) => setNewCoupon({ ...newCoupon, categoryScope: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2"><option value="all">All Categories</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    <select value={newCoupon.type} onChange={(e) => setNewCoupon({ ...newCoupon, type: e.target.value as 'PERCENT' | 'FIXED' })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-2 py-2"><option value="PERCENT">Percent %</option><option value="FIXED">Fixed</option></select>
-                    <input type="number" value={newCoupon.value} onChange={(e) => setNewCoupon({ ...newCoupon, value: Number(e.target.value) })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-                    <input type="number" value={newCoupon.minOrder} onChange={(e) => setNewCoupon({ ...newCoupon, minOrder: Number(e.target.value) })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-                  </div>
-                  <button type="submit" className="w-full rounded-lg bg-[#141618] py-2 font-semibold text-white">Create Coupon</button>
-                </form>
-              </div>
-              <div className="rounded-xl border border-[#e5dfd5] bg-white p-5 space-y-2">
-                {activeCoupons.map((c) => (
-                  <div key={c.id} className="flex items-center justify-between rounded-xl border border-[#e5dfd5] bg-[#faf8f4] p-3 text-xs">
-                    <div><strong className="text-[#926632]">{c.code}</strong> • {c.type === 'PERCENT' ? `${c.value}%` : formatMoney(c.value, settings.currency)} off ({c.categoryScope})</div>
-                    <button onClick={() => setLocalCoupons((p) => p.map((x) => x.id === c.id ? { ...x, active: !x.active } : x))} className="text-xs font-semibold"><Badge value={c.active ? 'ACTIVE' : 'DRAFT'} /></button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* BULK PRICE EDITOR */}
-          {tab === 'pricing' && isAdmin && (
-            <div className="space-y-4">
-              <div className="rounded-xl border border-[#e5dfd5] bg-white p-5">
-                <h3 className="mb-3 text-sm font-bold">Bulk Price Adjuster</h3>
-                <div className="flex flex-wrap gap-2.5">
-                  <select value={bulkScope} onChange={(e) => setBulkScope(e.target.value)} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 text-xs">
-                    <option value="all">All Products</option>
-                    {categories.map((c) => <option key={c.id} value={`cat:${c.id}`}>Category: {c.name}</option>)}
-                    {activeVendors.map((v) => <option key={v.id} value={`vnd:${v.id}`}>Vendor: {v.name}</option>)}
-                  </select>
-                  <select value={bulkType} onChange={(e) => setBulkType(e.target.value as 'pct' | 'flat')} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 text-xs"><option value="pct">Adjust by %</option><option value="flat">Flat Amount</option></select>
-                  <input type="number" value={bulkVal} onChange={(e) => setBulkVal(e.target.value)} placeholder="-5 or 10" className="w-36 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 text-xs" />
-                  <button onClick={applyBulkPrice} className="rounded-lg bg-[#b8864b] px-4 py-2 text-xs font-semibold text-white cursor-pointer">Apply Live</button>
-                </div>
-              </div>
-              <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">Product</th><th className="p-3">Base Price</th><th className="p-3">Effective Sale Price</th><th className="p-3">Cost</th><th className="p-3">Profit</th></tr></thead>
-                  <tbody className="divide-y divide-[#efeae1]">
-                    {activeProducts.map((p) => {
-                      const eff = getEffectivePrice(p, categories, settings);
-                      return <tr key={p.id}><td className="p-3 font-bold">{p.name}</td><td className="p-3">{formatMoney(p.price, settings.currency)}</td><td className="p-3 font-bold">{formatMoney(eff.finalPrice, settings.currency)}</td><td className="p-3">{formatMoney(p.costPrice || 0, settings.currency)}</td><td className="p-3 font-bold text-emerald-700">{formatMoney(eff.finalPrice - (p.costPrice || 0), settings.currency)}</td></tr>;
+                    {activeVendors.map((v) => {
+                      const itemCount = allProducts.filter((p) => p.vendorId === v.id).length;
+                      return (
+                        <tr key={v.id}>
+                          <td className="p-3"><strong>{v.name}</strong><div className="text-[#7a7f84]">{v.city} • {v.specialty}</div></td>
+                          <td className="p-3">{v.contactPerson}<div className="text-[#7a7f84]">{v.email} • {v.phone}</div></td>
+                          <td className="p-3"><button onClick={() => { setSelectedVendorFilter(v.id); setView('vendor-items'); }} className="font-bold text-[#926632] hover:underline">{itemCount} items →</button></td>
+                          <td className="p-3">{v.commissionPercent}%</td>
+                          <td className="p-3 font-bold">{formatMoney(v.pendingPayout, settings.currency)}</td>
+                          <td className="p-3"><Badge value={v.status} /></td>
+                          <td className="p-3 flex gap-1.5 flex-wrap">
+                            {v.pendingPayout > 0 && <button onClick={() => settleVendor(v.id)} className="rounded bg-emerald-50 border border-emerald-200 px-2 py-1 font-bold text-emerald-700">Settle</button>}
+                            <button onClick={() => setEditingVendor(v)} className="rounded border border-[#e5dfd5] p-1.5"><Pencil className="h-3.5 w-3.5" /></button>
+                            <button onClick={() => deleteVendor(v.id)} className="rounded border border-red-200 bg-red-50 p-1.5 text-red-700"><Trash2 className="h-3.5 w-3.5" /></button>
+                          </td>
+                        </tr>
+                      );
                     })}
                   </tbody>
                 </table>
@@ -943,20 +849,92 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
             </div>
           )}
 
-          {/* INVENTORY */}
-          {tab === 'inventory' && (
+          {/* VENDOR LISTED ITEMS */}
+          {view === 'vendor-items' && isAdmin && (
+            <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5dfd5] px-5 py-3.5">
+                <h3 className="text-sm font-bold">Vendor Listed Items ({vendorListedItems.length})</h3>
+                <select value={selectedVendorFilter} onChange={(e) => setSelectedVendorFilter(e.target.value)} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-1.5 text-xs font-semibold">
+                  <option value="all">All Vendors</option>
+                  {activeVendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+                </select>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">Vendor</th><th className="p-3">Product / SKU</th><th className="p-3">Category</th><th className="p-3">Price</th><th className="p-3">Vendor Cost</th><th className="p-3">Stock</th><th className="p-3">Action</th></tr></thead>
+                  <tbody className="divide-y divide-[#efeae1]">
+                    {vendorListedItems.map((p) => {
+                      const v = activeVendors.find((x) => x.id === p.vendorId);
+                      return (
+                        <tr key={p.id}>
+                          <td className="p-3 font-semibold">{v ? v.name : 'Unassigned'}</td>
+                          <td className="p-3"><strong>{p.name}</strong><div className="font-mono text-[10px] text-[#7a7f84]">{p.sku}</div></td>
+                          <td className="p-3 uppercase">{p.categoryId}</td>
+                          <td className="p-3 font-bold">{formatMoney(p.price, settings.currency)}</td>
+                          <td className="p-3">{formatMoney(p.costPrice || 0, settings.currency)}</td>
+                          <td className="p-3 font-bold">{p.stock}</td>
+                          <td className="p-3"><button onClick={() => openEditProduct(p)} className="rounded border border-[#e5dfd5] px-2.5 py-1 font-semibold">Edit</button></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* SEND NEW VENDOR QUOTE (Vendor) */}
+          {view === 'vendor-quote-new' && isVendor && (
+            <form onSubmit={submitVendorQuote} className="max-w-3xl rounded-xl border border-[#e5dfd5] bg-white p-6 space-y-4 text-xs">
+              <h2 className="font-display text-2xl font-bold">Send Supply Quote to Admin</h2>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block sm:col-span-2"><span className="font-bold text-[#7a7f84]">Choose Existing Product or Propose New</span>
+                  <select value={vqForm.productId} onChange={(e) => setVqForm({ ...vqForm, productId: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2">
+                    <option value="">+ Propose Brand-New Product</option>
+                    {activeProducts.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.sku})</option>)}
+                  </select>
+                </label>
+                {!vqForm.productId && (
+                  <>
+                    <label className="block"><span className="font-bold text-[#7a7f84]">New Product Name *</span><input required value={vqForm.productName} onChange={(e) => setVqForm({ ...vqForm, productName: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+                    <label className="block"><span className="font-bold text-[#7a7f84]">Category</span><select value={vqForm.categoryId} onChange={(e) => setVqForm({ ...vqForm, categoryId: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2">{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+                  </>
+                )}
+                <label className="block"><span className="font-bold text-[#7a7f84]">Unit Quote Price *</span><input type="number" required min={1} value={vqForm.unitPrice} onChange={(e) => setVqForm({ ...vqForm, unitPrice: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 font-bold" /></label>
+                <label className="block"><span className="font-bold text-[#7a7f84]">Proposed Quantity *</span><input type="number" required min={1} value={vqForm.proposedQty} onChange={(e) => setVqForm({ ...vqForm, proposedQty: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+                <label className="block"><span className="font-bold text-[#7a7f84]">Size</span><input value={vqForm.size} onChange={(e) => setVqForm({ ...vqForm, size: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+                <label className="block"><span className="font-bold text-[#7a7f84]">Image URL</span><input value={vqForm.image} onChange={(e) => setVqForm({ ...vqForm, image: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+              </div>
+              <label className="block"><span className="font-bold text-[#7a7f84]">Notes / Terms</span><textarea rows={3} value={vqForm.notes} onChange={(e) => setVqForm({ ...vqForm, notes: e.target.value })} placeholder="Delivery schedule, validity, bulk discount..." className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+              <button type="submit" className="inline-flex items-center gap-1.5 rounded-lg bg-[#b8864b] px-5 py-2.5 font-semibold text-white cursor-pointer"><Send className="h-3.5 w-3.5" /> Submit Quote to Admin</button>
+            </form>
+          )}
+
+          {/* VENDOR QUOTES LIST */}
+          {view === 'vendor-quotes' && (
             <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">Product</th><th className="p-3">SKU</th><th className="p-3">Stock</th><th className="p-3">Adjust</th></tr></thead>
+                <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">Quote #</th><th className="p-3">Vendor</th><th className="p-3">Product</th><th className="p-3">Unit Price</th><th className="p-3">Qty</th><th className="p-3">Notes</th><th className="p-3">Status</th>{isAdmin && <th className="p-3">Action</th>}</tr></thead>
                 <tbody className="divide-y divide-[#efeae1]">
-                  {activeProducts.map((p) => (
-                    <tr key={p.id}>
-                      <td className="p-3 font-bold">{p.name}</td><td className="p-3 font-mono">{p.sku}</td><td className="p-3 font-bold text-sm">{p.stock}</td>
-                      <td className="p-3 flex gap-1.5">
-                        <button onClick={() => adjustStock(p.id, -1)} className="rounded border border-[#e5dfd5] px-2.5 py-1 font-bold">−1</button>
-                        <button onClick={() => adjustStock(p.id, 1)} className="rounded border border-[#e5dfd5] px-2.5 py-1 font-bold">+1</button>
-                        <button onClick={() => adjustStock(p.id, 5)} className="rounded bg-emerald-50 border border-emerald-200 px-2.5 py-1 font-bold text-emerald-700">+5</button>
-                      </td>
+                  {activeVendorQuotes.map((q) => (
+                    <tr key={q.id}>
+                      <td className="p-3 font-mono font-bold">{q.quoteNumber}</td>
+                      <td className="p-3 font-semibold">{q.vendorName}</td>
+                      <td className="p-3"><strong>{q.productName}</strong><div className="text-[10px] text-[#7a7f84]">{q.categoryId} • {q.productId ? 'Restock' : 'New Product'}</div></td>
+                      <td className="p-3 font-bold">{formatMoney(q.unitPrice, settings.currency)}</td>
+                      <td className="p-3">{q.proposedQty} proposed{q.approvedQty > 0 && <div className="font-bold text-emerald-700">{q.approvedQty} approved</div>}</td>
+                      <td className="p-3 max-w-xs">{q.notes}{q.adminNote && <div className="font-semibold text-[#926632]">Admin: {q.adminNote}</div>}</td>
+                      <td className="p-3"><Badge value={q.status} /></td>
+                      {isAdmin && (
+                        <td className="p-3">
+                          {q.status === 'PENDING' ? (
+                            <div className="flex gap-1.5">
+                              <button onClick={() => setApproveModal({ quote: q, qty: q.proposedQty, sellingPrice: Math.round(q.unitPrice * 1.38), adminNote: '' })} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 font-semibold text-white cursor-pointer"><CheckCircle2 className="h-3.5 w-3.5" /> Approve</button>
+                              <button onClick={() => setDenyModal({ quote: q, adminNote: '' })} className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 font-semibold text-red-700 cursor-pointer"><XCircle className="h-3.5 w-3.5" /> Deny</button>
+                            </div>
+                          ) : <span className="text-[#7a7f84]">Done</span>}
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -964,8 +942,180 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
             </div>
           )}
 
+          {/* STAFF MANAGEMENT (Employees only) */}
+          {view === 'staff-list' && isAdmin && (
+            <div className="space-y-4">
+              <form onSubmit={createUser} className="rounded-xl border border-[#e5dfd5] bg-white p-5 space-y-3 text-xs">
+                <h3 className="text-sm font-bold">Add New Employee (Admin / Website Designer / Vendor)</h3>
+                <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-6">
+                  <input required placeholder="Full Name *" value={newUser.name} onChange={(e) => setNewUser({ ...newUser, name: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
+                  <input required type="email" placeholder="Login Email *" value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
+                  <input required type="password" minLength={6} placeholder="Password (6+)*" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
+                  <select value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value as UserRole })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 font-semibold">
+                    <option value="ADMIN">Admin</option><option value="DESIGNER">Website Designer</option><option value="VENDOR">Vendor</option>
+                  </select>
+                  <select value={newUser.vendorId} onChange={(e) => setNewUser({ ...newUser, vendorId: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2">
+                    <option value="">Link Vendor (optional)</option>{activeVendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+                  </select>
+                  <button type="submit" className="rounded-lg bg-[#b8864b] px-4 py-2 font-semibold text-white cursor-pointer">+ Add Staff</button>
+                </div>
+              </form>
+              <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-hidden">
+                <div className="flex items-center justify-between border-b border-[#e5dfd5] px-5 py-3"><h3 className="text-sm font-bold">All Staff & Employees ({filteredStaff.length})</h3><input value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="Search staff..." className="h-8 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 text-xs" /></div>
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">Employee</th><th className="p-3">Role</th><th className="p-3">Status</th><th className="p-3">Linked Vendor</th><th className="p-3">Credentials</th></tr></thead>
+                  <tbody className="divide-y divide-[#efeae1]">
+                    {filteredStaff.map((u) => (
+                      <tr key={u.id}>
+                        <td className="p-3"><strong>{u.name}</strong><div className="text-[#7a7f84]">{u.email}</div></td>
+                        <td className="p-3"><Badge value={u.role} /></td>
+                        <td className="p-3"><Badge value={u.status} /></td>
+                        <td className="p-3">{activeVendors.find((v) => v.id === u.vendorId)?.name || '—'}</td>
+                        <td className="p-3 flex gap-1.5">
+                          <button onClick={() => setEditingCreds({ id: u.id, name: u.name, email: u.email, password: '', role: u.role, status: u.status, vendorId: u.vendorId })} className="inline-flex items-center gap-1 rounded border border-[#e5dfd5] px-2.5 py-1 font-semibold"><KeyRound className="h-3 w-3" /> Change Creds</button>
+                          <button disabled={u.id === user.id} onClick={() => deleteUser(u.id)} className="rounded border border-red-200 bg-red-50 p-1.5 text-red-700 disabled:opacity-40"><Trash2 className="h-3.5 w-3.5" /></button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* MANAGE USER ROLES */}
+          {view === 'user-roles' && isAdmin && (
+            <div className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
+                {[
+                  { role: 'ADMIN', desc: 'Full control: products, pricing, vendors, quotes, staff, credentials, pages, settings.' },
+                  { role: 'DESIGNER', desc: 'Website Designer: edit page text, menus, hero/images, colors, fonts & themes.' },
+                  { role: 'VENDOR', desc: 'List own products, adjust stock, send supply quotes to Admin, track payouts.' },
+                  { role: 'CUSTOMER', desc: 'Browse storefront, cart, wishlist, orders, tracking, quotes & reviews.' }
+                ].map((r) => (
+                  <div key={r.role} className="rounded-xl border border-[#e5dfd5] bg-white p-4">
+                    <div className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-[#926632]" /><Badge value={r.role} /></div>
+                    <p className="mt-2 text-[#4e5358]">{r.desc}</p>
+                    <p className="mt-2 font-bold">{activeUsers.filter((u) => u.role === r.role).length} user(s)</p>
+                  </div>
+                ))}
+              </div>
+              <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">User</th><th className="p-3">Assign Role</th><th className="p-3">Status</th><th className="p-3">Manage</th></tr></thead>
+                  <tbody className="divide-y divide-[#efeae1]">
+                    {activeUsers.map((u) => (
+                      <tr key={u.id}>
+                        <td className="p-3"><strong>{u.name}</strong><div className="text-[#7a7f84]">{u.email}</div></td>
+                        <td className="p-3">
+                          <select disabled={u.id === user.id} value={u.role} onChange={(e) => updateUserRoleQuick(u.id, e.target.value as UserRole)} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2.5 py-1 text-xs font-semibold">
+                            <option value="ADMIN">ADMIN</option><option value="DESIGNER">DESIGNER</option><option value="VENDOR">VENDOR</option><option value="CUSTOMER">CUSTOMER</option>
+                          </select>
+                        </td>
+                        <td className="p-3"><Badge value={u.status} /></td>
+                        <td className="p-3"><button onClick={() => setEditingCreds({ id: u.id, name: u.name, email: u.email, password: '', role: u.role, status: u.status, vendorId: u.vendorId })} className="rounded border border-[#e5dfd5] px-2.5 py-1 font-semibold">Edit Credentials</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* CUSTOMERS SEARCH */}
+          {view === 'customers-list' && isAdmin && (
+            <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-hidden">
+              <div className="flex items-center justify-between border-b border-[#e5dfd5] px-5 py-3.5">
+                <h3 className="text-sm font-bold">Customers ({filteredCustomers.length})</h3>
+                <input value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="Search customer name, email, city..." className="h-8 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 text-xs w-64" />
+              </div>
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">Customer</th><th className="p-3">City / Phone</th><th className="p-3">Orders / Spend</th><th className="p-3">Status</th><th className="p-3">Action</th></tr></thead>
+                <tbody className="divide-y divide-[#efeae1]">
+                  {filteredCustomers.map((u) => (
+                    <tr key={u.id}>
+                      <td className="p-3"><strong>{u.name}</strong><div className="text-[#7a7f84]">{u.email}</div></td>
+                      <td className="p-3">{u.city || '—'} • {u.phone || '—'}</td>
+                      <td className="p-3">{u.totalOrders || 0} ({formatMoney(u.totalSpent || 0, settings.currency)})</td>
+                      <td className="p-3"><Badge value={u.status} /></td>
+                      <td className="p-3"><button onClick={() => setEditingCreds({ id: u.id, name: u.name, email: u.email, password: '', role: u.role, status: u.status, vendorId: u.vendorId })} className="rounded border border-[#e5dfd5] px-2.5 py-1 font-semibold">Manage</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* CONTACTS / REACH US */}
+          {view === 'contacts' && isAdmin && (
+            <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-hidden">
+              <div className="flex items-center justify-between border-b border-[#e5dfd5] px-5 py-3.5"><h3 className="text-sm font-bold">Contact / Reach Us Queries</h3><input value={contactSearch} onChange={(e) => setContactSearch(e.target.value)} placeholder="Search inquiries..." className="h-8 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 text-xs" /></div>
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">From</th><th className="p-3">Subject & Message</th><th className="p-3">Status</th><th className="p-3">Action</th></tr></thead>
+                <tbody className="divide-y divide-[#efeae1]">
+                  {filteredContacts.map((c) => (
+                    <tr key={c.id}>
+                      <td className="p-3"><strong>{c.name}</strong><div className="text-[#7a7f84]">{c.email} • {c.phone}</div></td>
+                      <td className="p-3 max-w-md"><strong>{c.subject}</strong><p className="text-[#4e5358]">{c.message}</p></td>
+                      <td className="p-3"><select value={c.status} onChange={async (e) => { const st = e.target.value as ContactQuery['status']; if (!demoMode) await apiRequest(`/api/contacts/${c.id}`, { method: 'PATCH', body: JSON.stringify({ status: st }) }); else setLocalContacts((p) => p.map((x) => x.id === c.id ? { ...x, status: st } : x)); toast('Updated', 'success'); }} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs"><option value="NEW">NEW</option><option value="IN_PROGRESS">IN PROGRESS</option><option value="RESOLVED">RESOLVED</option></select></td>
+                      <td className="p-3"><button onClick={async () => { if (!demoMode) await apiRequest(`/api/contacts/${c.id}`, { method: 'DELETE' }); else setLocalContacts((p) => p.filter((x) => x.id !== c.id)); }} className="rounded border border-red-200 bg-red-50 p-1.5 text-red-700"><Trash2 className="h-3.5 w-3.5" /></button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* INVENTORY */}
+          {view === 'inventory' && (
+            <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">Product</th><th className="p-3">SKU</th><th className="p-3">Stock</th><th className="p-3">Quick Adjust</th></tr></thead>
+                <tbody className="divide-y divide-[#efeae1]">
+                  {activeProducts.map((p) => (
+                    <tr key={p.id}><td className="p-3 font-bold">{p.name}</td><td className="p-3 font-mono">{p.sku}</td><td className="p-3 font-bold text-sm">{p.stock}</td><td className="p-3 flex gap-1.5"><button onClick={() => adjustStock(p.id, -1)} className="rounded border border-[#e5dfd5] px-2.5 py-1 font-bold">−1</button><button onClick={() => adjustStock(p.id, 1)} className="rounded border border-[#e5dfd5] px-2.5 py-1 font-bold">+1</button><button onClick={() => adjustStock(p.id, 5)} className="rounded bg-emerald-50 border border-emerald-200 px-2.5 py-1 font-bold text-emerald-700">+5</button></td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* BULK PRICE EDITOR */}
+          {view === 'pricing' && isAdmin && (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-[#e5dfd5] bg-white p-5 flex flex-wrap gap-2.5">
+                <select value={bulkScope} onChange={(e) => setBulkScope(e.target.value)} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 text-xs"><option value="all">All Products</option>{categories.map((c) => <option key={c.id} value={`cat:${c.id}`}>Category: {c.name}</option>)}{activeVendors.map((v) => <option key={v.id} value={`vnd:${v.id}`}>Vendor: {v.name}</option>)}</select>
+                <select value={bulkType} onChange={(e) => setBulkType(e.target.value as 'pct' | 'flat')} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 text-xs"><option value="pct">Adjust by %</option><option value="flat">Flat Amount</option></select>
+                <input type="number" value={bulkVal} onChange={(e) => setBulkVal(e.target.value)} placeholder="-5 or 10" className="w-36 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 text-xs" />
+                <button onClick={async () => {
+                  const val = Number(bulkVal); if (!val) return;
+                  if (!demoMode) { await apiRequest('/api/products/bulk-price', { method: 'POST', body: JSON.stringify({ scope: bulkScope, type: bulkType, value: val }) }); await loadApiData(); }
+                  else setLocalProducts((prev) => prev.map((p) => { const m = bulkScope === 'all' || (bulkScope.startsWith('cat:') && p.categoryId === bulkScope.slice(4)) || (bulkScope.startsWith('vnd:') && p.vendorId === bulkScope.slice(4)); return m ? { ...p, price: Math.max(100, bulkType === 'pct' ? Math.round(p.price * (1 + val / 100)) : Math.round(p.price + val)) } : p; }));
+                  toast('Bulk prices updated live!', 'success'); setBulkVal('');
+                }} className="rounded-lg bg-[#b8864b] px-4 py-2 text-xs font-semibold text-white cursor-pointer">Apply Live</button>
+              </div>
+              <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-x-auto"><table className="w-full text-left text-xs"><thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">Product</th><th className="p-3">Base</th><th className="p-3">Effective Sale</th><th className="p-3">Cost</th><th className="p-3">Profit</th></tr></thead><tbody className="divide-y divide-[#efeae1]">{activeProducts.map((p) => { const eff = getEffectivePrice(p, categories, settings); return <tr key={p.id}><td className="p-3 font-bold">{p.name}</td><td className="p-3">{formatMoney(p.price, settings.currency)}</td><td className="p-3 font-bold">{formatMoney(eff.finalPrice, settings.currency)}</td><td className="p-3">{formatMoney(p.costPrice || 0, settings.currency)}</td><td className="p-3 font-bold text-emerald-700">{formatMoney(eff.finalPrice - (p.costPrice || 0), settings.currency)}</td></tr>; })}</tbody></table></div>
+            </div>
+          )}
+
+          {/* DISCOUNTS & COUPONS */}
+          {view === 'discounts' && isAdmin && (
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="rounded-xl border border-[#e5dfd5] bg-white p-5 space-y-4 text-xs">
+                <h3 className="text-sm font-bold">Storewide Sale (%)</h3>
+                <div className="flex items-center gap-3"><input type="range" min={0} max={40} value={settingsDraft.globalDiscountPercent} onChange={(e) => setSettingsDraft({ ...settingsDraft, globalDiscountPercent: Number(e.target.value) })} className="flex-1" /><strong>{settingsDraft.globalDiscountPercent}%</strong><button onClick={async () => { if (!demoMode) await apiRequest('/api/store/settings', { method: 'PATCH', body: JSON.stringify(settingsDraft) }); setLocalSettings(settingsDraft); toast('Sale updated live!', 'success'); }} className="rounded-lg bg-[#b8864b] px-3 py-1.5 font-semibold text-white">Apply</button></div>
+                <form onSubmit={async (e) => { e.preventDefault(); if (!demoMode) { await apiRequest('/api/coupons', { method: 'POST', body: JSON.stringify(newCoupon) }); await loadApiData(); } else setLocalCoupons((p) => [{ id: `cpn-${Date.now()}`, ...newCoupon, code: newCoupon.code.toUpperCase(), description: '', maxDiscount: 50000, usageLimit: 100, usedCount: 0, expiresAt: '2027-06-30', active: true }, ...p]); toast('Coupon added!', 'success'); setNewCoupon({ code: '', type: 'PERCENT', value: 10, minOrder: 50000, categoryScope: 'all' }); }} className="border-t border-[#e5dfd5] pt-4 space-y-2">
+                  <div className="grid grid-cols-2 gap-2"><input required placeholder="CODE" value={newCoupon.code} onChange={(e) => setNewCoupon({ ...newCoupon, code: e.target.value.toUpperCase() })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 uppercase" /><select value={newCoupon.categoryScope} onChange={(e) => setNewCoupon({ ...newCoupon, categoryScope: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2"><option value="all">All Categories</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+                  <div className="grid grid-cols-3 gap-2"><select value={newCoupon.type} onChange={(e) => setNewCoupon({ ...newCoupon, type: e.target.value as 'PERCENT' | 'FIXED' })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-2 py-2"><option value="PERCENT">Percent %</option><option value="FIXED">Fixed</option></select><input type="number" value={newCoupon.value} onChange={(e) => setNewCoupon({ ...newCoupon, value: Number(e.target.value) })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /><input type="number" value={newCoupon.minOrder} onChange={(e) => setNewCoupon({ ...newCoupon, minOrder: Number(e.target.value) })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></div>
+                  <button type="submit" className="w-full rounded-lg bg-[#141618] py-2 font-semibold text-white">Create Coupon</button>
+                </form>
+              </div>
+              <div className="rounded-xl border border-[#e5dfd5] bg-white p-5 space-y-2">{activeCoupons.map((c) => <div key={c.id} className="flex items-center justify-between rounded-xl border border-[#e5dfd5] bg-[#faf8f4] p-3 text-xs"><div><strong className="text-[#926632]">{c.code}</strong> • {c.type === 'PERCENT' ? `${c.value}%` : formatMoney(c.value, settings.currency)} off ({c.categoryScope})</div><button onClick={() => setLocalCoupons((p) => p.map((x) => x.id === c.id ? { ...x, active: !x.active } : x))}><Badge value={c.active ? 'ACTIVE' : 'DRAFT'} /></button></div>)}</div>
+            </div>
+          )}
+
           {/* ORDERS */}
-          {tab === 'orders' && (
+          {view === 'orders' && (
             <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">Order</th><th className="p-3">Customer</th><th className="p-3">Total</th><th className="p-3">Payment</th><th className="p-3">Status</th><th className="p-3">Invoice</th></tr></thead>
@@ -975,8 +1125,8 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
                       <td className="p-3"><strong>{o.orderNumber}</strong><div className="text-[#7a7f84]">{formatDate(o.createdAt)}</div></td>
                       <td className="p-3"><strong>{o.customerName}</strong><div className="text-[#7a7f84]">{o.customerEmail}</div></td>
                       <td className="p-3 font-bold">{formatMoney(o.total, settings.currency)}</td>
-                      <td className="p-3"><select value={o.paymentStatus} onChange={(e) => updateOrder(o.id, { paymentStatus: e.target.value as Order['paymentStatus'] })} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs">{['PENDING', 'PARTIAL', 'PAID', 'REFUNDED'].map((s) => <option key={s}>{s}</option>)}</select></td>
-                      <td className="p-3"><select value={o.status} onChange={(e) => updateOrder(o.id, { status: e.target.value as Order['status'] })} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs">{['PENDING', 'CONFIRMED', 'MANUFACTURING', 'SHIPPED', 'DELIVERED', 'CANCELLED'].map((s) => <option key={s}>{s}</option>)}</select></td>
+                      <td className="p-3"><select value={o.paymentStatus} onChange={async (e) => { const v = e.target.value as Order['paymentStatus']; if (!demoMode) await apiRequest(`/api/orders/${o.id}`, { method: 'PATCH', body: JSON.stringify({ paymentStatus: v }) }); else setLocalOrders((p) => p.map((x) => x.id === o.id ? { ...x, paymentStatus: v } : x)); toast('Updated', 'success'); }} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs">{['PENDING', 'PARTIAL', 'PAID', 'REFUNDED'].map((s) => <option key={s}>{s}</option>)}</select></td>
+                      <td className="p-3"><select value={o.status} onChange={async (e) => { const v = e.target.value as Order['status']; if (!demoMode) await apiRequest(`/api/orders/${o.id}`, { method: 'PATCH', body: JSON.stringify({ status: v }) }); else setLocalOrders((p) => p.map((x) => x.id === o.id ? { ...x, status: v } : x)); toast('Updated', 'success'); }} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs">{['PENDING', 'CONFIRMED', 'MANUFACTURING', 'SHIPPED', 'DELIVERED', 'CANCELLED'].map((s) => <option key={s}>{s}</option>)}</select></td>
                       <td className="p-3"><button onClick={() => setInvoiceOrder(o)} className="inline-flex items-center gap-1 rounded border border-[#e5dfd5] px-2.5 py-1 font-semibold"><Printer className="h-3.5 w-3.5" /> Invoice</button></td>
                     </tr>
                   ))}
@@ -985,35 +1135,81 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
             </div>
           )}
 
-          {tab === 'designer' && isAdmin && <PageDesignerEditor />}
+          {/* VENDOR PAYOUT SUMMARY */}
+          {view === 'payouts' && isVendor && (
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div className="rounded-xl border border-[#e5dfd5] bg-white p-5"><p className="text-[11px] font-bold uppercase text-[#7a7f84]">Total Paid Out</p><p className="font-display text-3xl font-bold text-emerald-700">{formatMoney(myVendorObj?.totalPayout || 0, settings.currency)}</p></div>
+              <div className="rounded-xl border border-[#e5dfd5] bg-white p-5"><p className="text-[11px] font-bold uppercase text-[#7a7f84]">Pending Payout</p><p className="font-display text-3xl font-bold text-amber-700">{formatMoney(myVendorObj?.pendingPayout || 0, settings.currency)}</p></div>
+              <div className="rounded-xl border border-[#e5dfd5] bg-white p-5"><p className="text-[11px] font-bold uppercase text-[#7a7f84]">Commission / UPI</p><p className="text-lg font-bold">{myVendorObj?.commissionPercent || 12}%</p><p className="text-xs text-[#7a7f84]">{myVendorObj?.upiRef || '—'}</p></div>
+            </div>
+          )}
 
-          {tab === 'settings' && isAdmin && (
-            <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr]">
-              <form onSubmit={async (e) => { e.preventDefault(); if (!demoMode) await apiRequest('/api/store/settings', { method: 'PATCH', body: JSON.stringify(settingsDraft) }); setLocalSettings(settingsDraft); toast('Settings saved live!', 'success'); }} className="rounded-xl border border-[#e5dfd5] bg-white p-5 space-y-3 text-xs">
-                <h3 className="text-sm font-bold">Store Settings</h3>
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="block"><span className="font-bold text-[#7a7f84]">Store Name</span><input value={settingsDraft.storeName} onChange={(e) => setSettingsDraft({ ...settingsDraft, storeName: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
-                  <label className="block"><span className="font-bold text-[#7a7f84]">GST / Tax (%)</span><input type="number" value={settingsDraft.taxRate} onChange={(e) => setSettingsDraft({ ...settingsDraft, taxRate: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="block"><span className="font-bold text-[#7a7f84]">Shipping Fee</span><input type="number" value={settingsDraft.shippingFee} onChange={(e) => setSettingsDraft({ ...settingsDraft, shippingFee: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
-                  <label className="block"><span className="font-bold text-[#7a7f84]">Free Ship Above</span><input type="number" value={settingsDraft.freeShippingThreshold} onChange={(e) => setSettingsDraft({ ...settingsDraft, freeShippingThreshold: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
-                </div>
-                <div className="flex gap-2">
-                  <button type="submit" className="rounded-lg bg-[#b8864b] px-5 py-2 font-semibold text-white">Save Settings</button>
-                  {demoMode && <button type="button" onClick={resetDemoDatabase} className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 font-semibold text-red-700">Reset Demo Data</button>}
-                </div>
+          {/* CATEGORIES */}
+          {view === 'categories' && isAdmin && (
+            <div className="space-y-4">
+              <form onSubmit={async (e) => {
+                e.preventDefault();
+                if (!newCat.name.trim()) return;
+                const slug = newCat.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+                if (!demoMode) await apiRequest('/api/store/categories', { method: 'POST', body: JSON.stringify({ id: slug, ...newCat }) });
+                else setLocalCategories((p) => [...p, { id: slug, slug, ...newCat, active: true }]);
+                toast('Category added!', 'success');
+                setNewCat({ name: '', description: '', discountPercent: 0, image: '/assets/home-container.jpg' });
+              }} className="rounded-xl border border-[#e5dfd5] bg-white p-5 grid gap-2.5 sm:grid-cols-4 text-xs">
+                <input required placeholder="Category Name *" value={newCat.name} onChange={(e) => setNewCat({ ...newCat, name: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
+                <input placeholder="Description" value={newCat.description} onChange={(e) => setNewCat({ ...newCat, description: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
+                <input type="number" placeholder="Sale %" value={newCat.discountPercent} onChange={(e) => setNewCat({ ...newCat, discountPercent: Number(e.target.value) })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
+                <button type="submit" className="rounded-lg bg-[#b8864b] px-4 py-2 font-semibold text-white">+ Add Category</button>
               </form>
-              <div className="rounded-xl border border-[#e5dfd5] bg-white p-5">
-                <h3 className="mb-3 text-sm font-bold">Audit Log</h3>
-                <div className="max-h-72 space-y-2 overflow-y-auto text-xs">{auditLogs.map((l) => <div key={l.id} className="border-b border-[#efeae1] pb-2"><strong>{l.actor}</strong>: {l.action}<div className="text-[10px] text-[#7a7f84]">{formatDate(l.createdAt)}</div></div>)}</div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {categories.map((c) => (
+                  <div key={c.id} className="rounded-xl border border-[#e5dfd5] bg-white p-4 text-xs">
+                    <div className="flex justify-between"><strong>{c.name}</strong><Badge value={c.active ? 'ACTIVE' : 'DRAFT'} /></div>
+                    <p className="mt-1 text-[#7a7f84]">{c.description}</p>
+                    <p className="mt-2 font-semibold text-[#926632]">Sale: {c.discountPercent}%</p>
+                  </div>
+                ))}
               </div>
             </div>
           )}
 
-          {tab === 'my-profile' && isVendor && (
+          {/* REVIEWS */}
+          {view === 'reviews' && isAdmin && (
+            <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">Author</th><th className="p-3">Rating</th><th className="p-3">Comment</th><th className="p-3">Status</th><th className="p-3">Action</th></tr></thead>
+                <tbody className="divide-y divide-[#efeae1]">
+                  {activeReviews.map((r) => (
+                    <tr key={r.id}>
+                      <td className="p-3 font-bold">{r.author}</td><td className="p-3 text-amber-500">{'★'.repeat(r.rating)}</td><td className="p-3 max-w-md">{r.comment}</td><td className="p-3"><Badge value={r.status} /></td>
+                      <td className="p-3"><button onClick={async () => { const st = r.status === 'APPROVED' ? 'HIDDEN' : 'APPROVED'; if (!demoMode) await apiRequest(`/api/reviews/${r.id}`, { method: 'PATCH', body: JSON.stringify({ status: st }) }); else setLocalReviews((p) => p.map((x) => x.id === r.id ? { ...x, status: st } : x)); }} className="rounded border border-[#e5dfd5] px-2.5 py-1 font-semibold">{r.status === 'APPROVED' ? 'Hide' : 'Approve'}</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {view === 'designer' && isAdmin && <PageDesignerEditor />}
+
+          {view === 'settings' && isAdmin && (
+            <form onSubmit={async (e) => { e.preventDefault(); if (!demoMode) await apiRequest('/api/store/settings', { method: 'PATCH', body: JSON.stringify(settingsDraft) }); setLocalSettings(settingsDraft); toast('Settings saved!', 'success'); }} className="max-w-2xl rounded-xl border border-[#e5dfd5] bg-white p-6 space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3"><label className="block"><span className="font-bold text-[#7a7f84]">Store Name</span><input value={settingsDraft.storeName} onChange={(e) => setSettingsDraft({ ...settingsDraft, storeName: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label><label className="block"><span className="font-bold text-[#7a7f84]">GST / Tax (%)</span><input type="number" value={settingsDraft.taxRate} onChange={(e) => setSettingsDraft({ ...settingsDraft, taxRate: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label></div>
+              <div className="grid grid-cols-2 gap-3"><label className="block"><span className="font-bold text-[#7a7f84]">Shipping Fee</span><input type="number" value={settingsDraft.shippingFee} onChange={(e) => setSettingsDraft({ ...settingsDraft, shippingFee: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label><label className="block"><span className="font-bold text-[#7a7f84]">Free Ship Above</span><input type="number" value={settingsDraft.freeShippingThreshold} onChange={(e) => setSettingsDraft({ ...settingsDraft, freeShippingThreshold: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label></div>
+              <div className="flex gap-2"><button type="submit" className="rounded-lg bg-[#b8864b] px-5 py-2 font-semibold text-white">Save Settings</button>{demoMode && <button type="button" onClick={resetDemoDatabase} className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 font-semibold text-red-700">Reset Demo Data</button>}</div>
+            </form>
+          )}
+
+          {view === 'audit-logs' && isAdmin && (
+            <div className="rounded-xl border border-[#e5dfd5] bg-white p-5 space-y-2 text-xs">
+              <div className="flex items-center gap-2 font-bold text-sm mb-2"><History className="h-4 w-4 text-[#926632]" /> Activity & Audit Log</div>
+              {auditLogs.map((l) => <div key={l.id} className="border-b border-[#efeae1] pb-2"><strong>{l.actor}</strong>: {l.action}<div className="text-[10px] text-[#7a7f84]">{formatDate(l.createdAt)} • {l.category}</div></div>)}
+            </div>
+          )}
+
+          {view === 'my-profile' && isVendor && (
             <form onSubmit={changeOwnPassword} className="max-w-md rounded-xl border border-[#e5dfd5] bg-white p-5 space-y-3 text-xs">
-              <h3 className="text-sm font-bold">Change My Vendor Password</h3>
+              <h3 className="text-sm font-bold">Change My Password</h3>
               <p className="text-[#7a7f84]">Account: <strong>{user.email}</strong></p>
               <input required type="password" placeholder="Current Password" value={pwForm.currentPassword} onChange={(e) => setPwForm({ ...pwForm, currentPassword: e.target.value })} className="w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
               <input required type="password" minLength={6} placeholder="New Password (min 6)" value={pwForm.newPassword} onChange={(e) => setPwForm({ ...pwForm, newPassword: e.target.value })} className="w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
@@ -1024,106 +1220,52 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
         </main>
       </div>
 
-      {/* Product Editor Modal */}
-      {editingProd && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-4">
-          <form onSubmit={saveProduct} className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl space-y-3 text-xs">
-            <h3 className="font-display text-2xl font-bold">{editingProd.id ? 'Edit Product' : 'List New Product'}</h3>
-            <div className="grid grid-cols-2 gap-3">
-              <input required placeholder="Product Name *" value={editingProd.name || ''} onChange={(e) => setEditingProd({ ...editingProd, name: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-              <input required placeholder="SKU *" value={editingProd.sku || ''} onChange={(e) => setEditingProd({ ...editingProd, sku: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-            </div>
-            <div className="grid grid-cols-3 gap-3">
-              <input type="number" placeholder="MRP" value={editingProd.mrp ?? 0} onChange={(e) => setEditingProd({ ...editingProd, mrp: Number(e.target.value) })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-              <input type="number" required placeholder="Selling Price *" value={editingProd.price ?? 0} onChange={(e) => setEditingProd({ ...editingProd, price: Number(e.target.value) })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-              <input type="number" placeholder="Cost Price" value={editingProd.costPrice ?? 0} onChange={(e) => setEditingProd({ ...editingProd, costPrice: Number(e.target.value) })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-            </div>
-            <div className="grid grid-cols-3 gap-3">
-              <select value={editingProd.categoryId || 'home'} onChange={(e) => setEditingProd({ ...editingProd, categoryId: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2">{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-              <input type="number" placeholder="Stock Qty" value={editingProd.stock ?? 0} onChange={(e) => setEditingProd({ ...editingProd, stock: Number(e.target.value) })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-              <select value={editingProd.status || 'ACTIVE'} onChange={(e) => setEditingProd({ ...editingProd, status: e.target.value as Product['status'] })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2"><option value="ACTIVE">ACTIVE</option><option value="DRAFT">DRAFT</option></select>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <input placeholder="Size (e.g. 20 ft)" value={editingProd.size || ''} onChange={(e) => setEditingProd({ ...editingProd, size: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-              <input placeholder="Material" value={editingProd.material || ''} onChange={(e) => setEditingProd({ ...editingProd, material: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-            </div>
-            <div className="flex gap-2">
-              <input placeholder="Image URL" value={editingProd.image || ''} onChange={(e) => setEditingProd({ ...editingProd, image: e.target.value })} className="flex-1 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-              <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#e5dfd5] px-3 py-2 font-semibold"><Upload className="h-3.5 w-3.5" /> Upload<input type="file" accept="image/*" hidden onChange={handleProdFile} /></label>
-            </div>
-            <textarea rows={3} placeholder="Description" value={editingProd.description || ''} onChange={(e) => setEditingProd({ ...editingProd, description: e.target.value })} className="w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-            <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditingProd(null)} className="rounded-lg border border-[#e5dfd5] px-4 py-2 font-semibold">Cancel</button><button type="submit" className="rounded-lg bg-[#b8864b] px-4 py-2 font-semibold text-white">Save Product</button></div>
-          </form>
-        </div>
-      )}
-
-      {/* Approve Vendor Quote Modal — MUST select Number of Products */}
+      {/* Approve Vendor Quote Modal — Requires Quantity */}
       {approveModal && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-4">
           <form onSubmit={confirmApproveQuote} className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-3 text-xs">
             <h3 className="font-display text-2xl font-bold text-emerald-700">Approve Vendor Quote</h3>
-            <div className="rounded-xl bg-[#faf8f4] border border-[#e5dfd5] p-3">
-              <strong>{approveModal.quote.productName}</strong><br />
-              Vendor: {approveModal.quote.vendorName} • Unit Quote: <strong>{formatMoney(approveModal.quote.unitPrice, settings.currency)}</strong> (Proposed: {approveModal.quote.proposedQty})
-            </div>
-            <label className="block">
-              <span className="font-bold text-[#141618]">Number of Products to Approve *</span>
-              <input required type="number" min={1} max={1000} value={approveModal.qty} onChange={(e) => setApproveModal({ ...approveModal, qty: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-emerald-400 bg-white px-3 py-2 text-sm font-bold" />
-              <span className="mt-1 block text-[11px] text-[#7a7f84]">Total Vendor Payout Added: <strong>{formatMoney(approveModal.quote.unitPrice * Math.max(0, approveModal.qty), settings.currency)}</strong></span>
-            </label>
-            {!approveModal.quote.productId && (
-              <label className="block">
-                <span className="font-bold text-[#7a7f84]">Customer Selling Price (new product)</span>
-                <input required type="number" min={1} value={approveModal.sellingPrice} onChange={(e) => setApproveModal({ ...approveModal, sellingPrice: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] px-3 py-2" />
-              </label>
-            )}
-            <textarea rows={2} placeholder="Admin note (optional)" value={approveModal.adminNote} onChange={(e) => setApproveModal({ ...approveModal, adminNote: e.target.value })} className="w-full rounded-lg border border-[#e5dfd5] px-3 py-2" />
-            <div className="flex justify-end gap-2"><button type="button" onClick={() => setApproveModal(null)} className="rounded-lg border border-[#e5dfd5] px-4 py-2 font-semibold">Cancel</button><button type="submit" className="rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white">Confirm Approval (+{approveModal.qty} Units)</button></div>
+            <div className="rounded-xl bg-[#faf8f4] border border-[#e5dfd5] p-3"><strong>{approveModal.quote.productName}</strong><br />Vendor: {approveModal.quote.vendorName} • Unit: <strong>{formatMoney(approveModal.quote.unitPrice, settings.currency)}</strong> (Proposed: {approveModal.quote.proposedQty})</div>
+            <label className="block"><span className="font-bold">Number of Products to Approve *</span><input required type="number" min={1} max={1000} value={approveModal.qty} onChange={(e) => setApproveModal({ ...approveModal, qty: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-emerald-400 px-3 py-2 text-sm font-bold" /><span className="mt-1 block text-[11px] text-[#7a7f84]">Vendor Payout Added: <strong>{formatMoney(approveModal.quote.unitPrice * Math.max(0, approveModal.qty), settings.currency)}</strong></span></label>
+            {!approveModal.quote.productId && <label className="block"><span className="font-bold text-[#7a7f84]">Customer Selling Price</span><input required type="number" min={1} value={approveModal.sellingPrice} onChange={(e) => setApproveModal({ ...approveModal, sellingPrice: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] px-3 py-2" /></label>}
+            <textarea rows={2} placeholder="Admin note" value={approveModal.adminNote} onChange={(e) => setApproveModal({ ...approveModal, adminNote: e.target.value })} className="w-full rounded-lg border border-[#e5dfd5] px-3 py-2" />
+            <div className="flex justify-end gap-2"><button type="button" onClick={() => setApproveModal(null)} className="rounded-lg border border-[#e5dfd5] px-4 py-2 font-semibold">Cancel</button><button type="submit" className="rounded-lg bg-emerald-600 px-4 py-2 font-semibold text-white">Approve (+{approveModal.qty} Units)</button></div>
           </form>
         </div>
       )}
 
-      {/* Deny Quote Modal */}
       {denyModal && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-4">
           <form onSubmit={confirmDenyQuote} className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-3 text-xs">
             <h3 className="font-display text-2xl font-bold text-red-700">Deny Vendor Quote</h3>
             <p><strong>{denyModal.quote.productName}</strong> from {denyModal.quote.vendorName}</p>
-            <textarea rows={3} placeholder="Reason for denying (sent to vendor)..." value={denyModal.adminNote} onChange={(e) => setDenyModal({ ...denyModal, adminNote: e.target.value })} className="w-full rounded-lg border border-[#e5dfd5] px-3 py-2" />
+            <textarea rows={3} placeholder="Reason for denying..." value={denyModal.adminNote} onChange={(e) => setDenyModal({ ...denyModal, adminNote: e.target.value })} className="w-full rounded-lg border border-[#e5dfd5] px-3 py-2" />
             <div className="flex justify-end gap-2"><button type="button" onClick={() => setDenyModal(null)} className="rounded-lg border border-[#e5dfd5] px-4 py-2 font-semibold">Cancel</button><button type="submit" className="rounded-lg bg-red-600 px-4 py-2 font-semibold text-white">Deny Quote</button></div>
           </form>
         </div>
       )}
 
-      {/* Edit Credentials / Role Modal */}
       {editingCreds && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-4">
           <form onSubmit={saveCredentials} className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-3 text-xs">
-            <h3 className="font-display text-2xl font-bold">Manage Employee / User Credentials</h3>
+            <h3 className="font-display text-2xl font-bold">Manage Credentials & Role</h3>
             <input required placeholder="Name" value={editingCreds.name} onChange={(e) => setEditingCreds({ ...editingCreds, name: e.target.value })} className="w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
             <input required type="email" placeholder="Login Email" value={editingCreds.email} onChange={(e) => setEditingCreds({ ...editingCreds, email: e.target.value })} className="w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-            <input type="password" placeholder="New Password (leave blank to keep current)" minLength={6} value={editingCreds.password} onChange={(e) => setEditingCreds({ ...editingCreds, password: e.target.value })} className="w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
+            <input type="password" placeholder="New Password (blank keeps current)" minLength={6} value={editingCreds.password} onChange={(e) => setEditingCreds({ ...editingCreds, password: e.target.value })} className="w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
             <div className="grid grid-cols-2 gap-2">
-              <select value={editingCreds.role} onChange={(e) => setEditingCreds({ ...editingCreds, role: e.target.value as UserRole })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 font-semibold">
-                <option value="ADMIN">ADMIN</option><option value="DESIGNER">DESIGNER</option><option value="VENDOR">VENDOR</option><option value="CUSTOMER">CUSTOMER</option>
-              </select>
-              <select value={editingCreds.status} onChange={(e) => setEditingCreds({ ...editingCreds, status: e.target.value as User['status'] })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2">
-                <option value="ACTIVE">ACTIVE</option><option value="VIP">VIP</option><option value="BLOCKED">BLOCKED</option>
-              </select>
+              <select value={editingCreds.role} onChange={(e) => setEditingCreds({ ...editingCreds, role: e.target.value as UserRole })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 font-semibold"><option value="ADMIN">ADMIN</option><option value="DESIGNER">DESIGNER</option><option value="VENDOR">VENDOR</option><option value="CUSTOMER">CUSTOMER</option></select>
+              <select value={editingCreds.status} onChange={(e) => setEditingCreds({ ...editingCreds, status: e.target.value as User['status'] })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2"><option value="ACTIVE">ACTIVE</option><option value="VIP">VIP</option><option value="BLOCKED">BLOCKED</option></select>
             </div>
-            <select value={editingCreds.vendorId || ''} onChange={(e) => setEditingCreds({ ...editingCreds, vendorId: e.target.value || null })} className="w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2">
-              <option value="">No Linked Vendor</option>{activeVendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-            </select>
+            <select value={editingCreds.vendorId || ''} onChange={(e) => setEditingCreds({ ...editingCreds, vendorId: e.target.value || null })} className="w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2"><option value="">No Linked Vendor</option>{activeVendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select>
             <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditingCreds(null)} className="rounded-lg border border-[#e5dfd5] px-4 py-2 font-semibold">Cancel</button><button type="submit" className="rounded-lg bg-[#b8864b] px-4 py-2 font-semibold text-white">Save Credentials</button></div>
           </form>
         </div>
       )}
 
-      {/* Create / Edit Vendor Modal */}
       {editingVendor && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-4">
           <form onSubmit={saveVendor} className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl space-y-3 text-xs">
-            <h3 className="font-display text-2xl font-bold">{editingVendor.id ? 'Edit Vendor' : 'Create Vendor'}</h3>
+            <h3 className="font-display text-2xl font-bold">{editingVendor.id ? 'Modify Vendor' : 'Create Vendor'}</h3>
             <div className="grid grid-cols-2 gap-3">
               <input required placeholder="Company Name *" value={editingVendor.name || ''} onChange={(e) => setEditingVendor({ ...editingVendor, name: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
               <input placeholder="Contact Person" value={editingVendor.contactPerson || ''} onChange={(e) => setEditingVendor({ ...editingVendor, contactPerson: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
@@ -1143,21 +1285,10 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
       {invoiceOrder && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-4">
           <div className="w-full max-w-2xl rounded-2xl bg-white p-7 shadow-2xl">
-            <div className="flex justify-between border-b-2 border-[#141618] pb-4">
-              <div><h2 className="font-display text-2xl font-bold">{settings.storeName}</h2><p className="text-xs text-[#7a7f84]">{settings.address}</p></div>
-              <div className="text-right text-xs"><strong>TAX INVOICE</strong><p>{invoiceOrder.orderNumber}</p><p>{formatDate(invoiceOrder.createdAt)}</p></div>
-            </div>
+            <div className="flex justify-between border-b-2 border-[#141618] pb-4"><div><h2 className="font-display text-2xl font-bold">{settings.storeName}</h2><p className="text-xs text-[#7a7f84]">{settings.address}</p></div><div className="text-right text-xs"><strong>TAX INVOICE</strong><p>{invoiceOrder.orderNumber}</p><p>{formatDate(invoiceOrder.createdAt)}</p></div></div>
             <div className="my-4 text-xs"><strong>Billed to:</strong> {invoiceOrder.customerName} • {invoiceOrder.shippingAddress}</div>
-            <table className="w-full text-xs">
-              <thead><tr className="border-b border-[#e5dfd5] text-left"><th className="py-2">Item</th><th className="py-2">Qty</th><th className="py-2 text-right">Amount</th></tr></thead>
-              <tbody>{invoiceOrder.items.map((it, i) => <tr key={i} className="border-b border-[#efeae1]"><td className="py-2">{it.name} ({it.color})</td><td className="py-2">{it.qty}</td><td className="py-2 text-right">{formatMoney(it.unitPrice * it.qty, settings.currency)}</td></tr>)}</tbody>
-            </table>
-            <div className="mt-4 ml-auto max-w-xs space-y-1 text-xs">
-              <div className="flex justify-between"><span>Subtotal</span><span>{formatMoney(invoiceOrder.subtotal, settings.currency)}</span></div>
-              <div className="flex justify-between"><span>Discount</span><span>−{formatMoney(invoiceOrder.discount, settings.currency)}</span></div>
-              <div className="flex justify-between"><span>Tax</span><span>{formatMoney(invoiceOrder.tax, settings.currency)}</span></div>
-              <div className="flex justify-between border-t border-[#141618] pt-2 text-sm font-bold"><span>Total</span><span>{formatMoney(invoiceOrder.total, settings.currency)}</span></div>
-            </div>
+            <table className="w-full text-xs"><thead><tr className="border-b border-[#e5dfd5] text-left"><th className="py-2">Item</th><th className="py-2">Qty</th><th className="py-2 text-right">Amount</th></tr></thead><tbody>{invoiceOrder.items.map((it, i) => <tr key={i} className="border-b border-[#efeae1]"><td className="py-2">{it.name} ({it.color})</td><td className="py-2">{it.qty}</td><td className="py-2 text-right">{formatMoney(it.unitPrice * it.qty, settings.currency)}</td></tr>)}</tbody></table>
+            <div className="mt-4 ml-auto max-w-xs space-y-1 text-xs"><div className="flex justify-between"><span>Subtotal</span><span>{formatMoney(invoiceOrder.subtotal, settings.currency)}</span></div><div className="flex justify-between"><span>Discount</span><span>−{formatMoney(invoiceOrder.discount, settings.currency)}</span></div><div className="flex justify-between"><span>Tax</span><span>{formatMoney(invoiceOrder.tax, settings.currency)}</span></div><div className="flex justify-between border-t border-[#141618] pt-2 text-sm font-bold"><span>Total</span><span>{formatMoney(invoiceOrder.total, settings.currency)}</span></div></div>
             <div className="mt-6 flex justify-end gap-2 no-print"><button onClick={() => setInvoiceOrder(null)} className="rounded-lg border border-[#e5dfd5] px-4 py-2 text-xs font-semibold">Close</button><button onClick={() => window.print()} className="rounded-lg bg-[#141618] px-4 py-2 text-xs font-semibold text-white">Print Invoice</button></div>
           </div>
         </div>

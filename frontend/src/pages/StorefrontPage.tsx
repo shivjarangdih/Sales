@@ -125,83 +125,83 @@ export default function StorefrontPage() {
 
       {/* Navbar — Clean Storefront links + Login, Sign Up, Vendor Login */}
       <header className="sticky top-0 z-40 border-b border-[#e5dfd5] backdrop-blur-md" style={{ background: 'color-mix(in srgb, var(--canvas-dyn) 94%, transparent)' }}>
-        <div className="mx-auto flex h-[74px] max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
-          <a href="#catalog" className="flex shrink-0 items-center gap-2.5">
+        <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-2 px-4 sm:px-6">
+          <a href="#catalog" className="flex shrink-0 items-center gap-2">
             {pageContent.brandLogoUrl ? (
-              <img src={pageContent.brandLogoUrl} alt={settings.storeName} className="h-10 w-10 rounded-xl object-cover border border-[#e5dfd5]" />
+              <img src={pageContent.brandLogoUrl} alt={settings.storeName} className="h-9 w-9 rounded-xl object-cover border border-[#e5dfd5]" />
             ) : (
-              <div className="grid h-10 w-10 place-items-center rounded-xl border border-[#e4c192]/40 font-display text-xl font-bold text-[#e4c192]" style={{ background: 'var(--ink-dyn)' }}>
+              <div className="grid h-9 w-9 place-items-center rounded-xl border border-[#e4c192]/40 font-display text-lg font-bold text-[#e4c192]" style={{ background: 'var(--ink-dyn)' }}>
                 {pageContent.brandLogoLetter || 'A'}
               </div>
             )}
             <div className="leading-tight">
-              <span className="block font-display text-2xl font-bold">{settings.storeName}</span>
-              <span className="block text-[10px] uppercase tracking-[0.14em] text-[#7a7f84]">{pageContent.brandSubtext}</span>
+              <span className="block font-display text-xl sm:text-2xl font-bold whitespace-nowrap">{settings.storeName}</span>
+              <span className="block text-[9px] uppercase tracking-[0.14em] text-[#7a7f84] whitespace-nowrap">{pageContent.brandSubtext}</span>
             </div>
           </a>
 
-          <nav className="hidden items-center gap-5 text-sm font-medium text-[#4e5358] lg:flex">
+          <nav className="hidden items-center gap-4 text-[13px] font-medium text-[#4e5358] xl:flex">
             {visibleNav.map((item) => (
               <a key={item.href + item.label} href={item.href} className="hover:opacity-75 whitespace-nowrap">{item.label}</a>
             ))}
             <button onClick={() => setTrackOpen(true)} className="hover:opacity-75 cursor-pointer whitespace-nowrap">Track Order</button>
           </nav>
 
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
             <select
               value={settings.currency}
               onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-              className="hidden rounded-full border border-[#e5dfd5] bg-white px-2.5 py-1.5 text-xs font-semibold md:block"
+              className="hidden rounded-full border border-[#e5dfd5] bg-white px-2 py-1 text-[11px] font-semibold xl:block"
               aria-label="Currency"
             >
               <option value="INR">INR ₹</option><option value="USD">USD $</option><option value="EUR">EUR €</option><option value="GBP">GBP £</option>
             </select>
 
-            <button onClick={() => setWishOpen(true)} className="relative grid h-9 w-9 place-items-center rounded-full border border-[#e5dfd5] bg-white hover:border-[#b8864b] cursor-pointer" aria-label="Wishlist">
-              <Heart className="h-4 w-4" />
-              <span className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-bold text-white" style={{ background: accent }}>{wishlist.length}</span>
+            <button onClick={() => setWishOpen(true)} className="relative grid h-8 w-8 place-items-center rounded-full border border-[#e5dfd5] bg-white hover:border-[#b8864b] cursor-pointer" aria-label="Wishlist">
+              <Heart className="h-3.5 w-3.5" />
+              <span className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[9px] font-bold text-white" style={{ background: accent }}>{wishlist.length}</span>
             </button>
 
-            <button onClick={() => setCartOpen(true)} className="relative grid h-9 w-9 place-items-center rounded-full border border-[#e5dfd5] bg-white hover:border-[#b8864b] cursor-pointer" aria-label="Cart">
-              <ShoppingCart className="h-4 w-4" />
-              <span className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-bold text-white" style={{ background: accent }}>{cartQty}</span>
+            <button onClick={() => setCartOpen(true)} className="relative grid h-8 w-8 place-items-center rounded-full border border-[#e5dfd5] bg-white hover:border-[#b8864b] cursor-pointer" aria-label="Cart">
+              <ShoppingCart className="h-3.5 w-3.5" />
+              <span className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[9px] font-bold text-white" style={{ background: accent }}>{cartQty}</span>
             </button>
 
             {user ? (
               <div className="flex items-center gap-1.5">
                 {user.role === 'VENDOR' && (
-                  <Link to="/vendor" className={`hidden items-center gap-1 ${btnRadiusCls} bg-[#141618] px-3 py-1.5 text-xs font-semibold text-white sm:inline-flex`}>
+                  <Link to="/vendor" className={`hidden items-center gap-1 ${btnRadiusCls} bg-[#141618] px-3 py-1.5 text-xs font-semibold text-white sm:inline-flex whitespace-nowrap`}>
                     <Store className="h-3.5 w-3.5" /> Vendor Portal
                   </Link>
                 )}
                 {user.role === 'DESIGNER' && (
-                  <Link to="/designer" className={`hidden items-center gap-1 ${btnRadiusCls} px-3 py-1.5 text-xs font-semibold text-white sm:inline-flex`} style={{ background: accent }}>
+                  <Link to="/designer" className={`hidden items-center gap-1 ${btnRadiusCls} px-3 py-1.5 text-xs font-semibold text-white sm:inline-flex whitespace-nowrap`} style={{ background: accent }}>
                     <Palette className="h-3.5 w-3.5" /> Edit Pages
                   </Link>
                 )}
-                <button onClick={() => setAccountModal({ open: true, mode: 'login' })} className={`inline-flex items-center gap-1.5 ${btnRadiusCls} border border-[#e5dfd5] bg-white px-3 py-1.5 text-xs font-semibold hover:border-[#141618] cursor-pointer`}>
+                <button onClick={() => setAccountModal({ open: true, mode: 'login' })} className={`inline-flex items-center gap-1.5 ${btnRadiusCls} border border-[#e5dfd5] bg-white px-2.5 py-1.5 text-xs font-semibold hover:border-[#141618] cursor-pointer whitespace-nowrap`}>
                   <UserIcon className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">{user.name.split(' ')[0]}</span>
                 </button>
               </div>
             ) : (
               <div className="hidden items-center gap-1.5 sm:flex">
-                <button onClick={() => setAccountModal({ open: true, mode: 'login' })} className={`${btnRadiusCls} border border-[#e5dfd5] bg-white px-3.5 py-1.5 text-xs font-semibold hover:border-[#141618] cursor-pointer`}>Login</button>
-                <button onClick={() => setAccountModal({ open: true, mode: 'register' })} className={`${btnRadiusCls} px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer`} style={{ background: accent }}>Sign Up</button>
-                <button onClick={() => setAccountModal({ open: true, mode: 'vendor' })} className={`inline-flex items-center gap-1 ${btnRadiusCls} border border-[#141618] bg-[#141618] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 cursor-pointer`}>
-                  <Store className="h-3.5 w-3.5" /> Vendor Login
+                <button onClick={() => setAccountModal({ open: true, mode: 'login' })} className={`${btnRadiusCls} border border-[#e5dfd5] bg-white px-3 py-1.5 text-xs font-semibold hover:border-[#141618] cursor-pointer whitespace-nowrap`}>Login</button>
+                <button onClick={() => setAccountModal({ open: true, mode: 'register' })} className={`${btnRadiusCls} px-3 py-1.5 text-xs font-semibold text-white cursor-pointer whitespace-nowrap`} style={{ background: accent }}>Sign Up</button>
+                <button onClick={() => setAccountModal({ open: true, mode: 'vendor' })} className={`inline-flex items-center gap-1 ${btnRadiusCls} border border-[#141618] bg-[#141618] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 cursor-pointer whitespace-nowrap`}>
+                  <Store className="h-3.5 w-3.5" /> Vendor
                 </button>
               </div>
             )}
 
-            <button onClick={() => setMobileMenu((v) => !v)} className="grid h-9 w-9 place-items-center rounded-full border border-[#e5dfd5] bg-white lg:hidden" aria-label="Menu">
+            <button onClick={() => setMobileMenu((v) => !v)} className="grid h-8 w-8 place-items-center rounded-full border border-[#e5dfd5] bg-white xl:hidden" aria-label="Menu">
               <Menu className="h-4 w-4" />
             </button>
           </div>
         </div>
 
         {mobileMenu && (
-          <div className="border-t border-[#e5dfd5] bg-white px-4 py-3 space-y-2 lg:hidden">
+          <div className="border-t border-[#e5dfd5] bg-white px-4 py-3 space-y-2 xl:hidden">
             <div className="flex flex-wrap gap-3 text-sm font-medium text-[#4e5358]">
               {visibleNav.map((item) => (<a key={item.href + item.label} href={item.href} onClick={() => setMobileMenu(false)}>{item.label}</a>))}
               <button onClick={() => { setMobileMenu(false); setTrackOpen(true); }}>Track Order</button>
