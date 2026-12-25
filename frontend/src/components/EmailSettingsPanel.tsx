@@ -1,15 +1,63 @@
 import { useState } from 'react';
-import { Mail, Save, Send, CheckCircle2, Info, ExternalLink } from 'lucide-react';
+import { Mail, Save, Send, CheckCircle2, Info, ExternalLink, RotateCcw, Eye } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { formatDateTime } from '../lib/format';
-import type { EmailSettings, EmailTriggers } from '../types';
+import {
+  buildSampleVars,
+  DEFAULT_EMAIL_TEMPLATES,
+  EMAIL_EVENTS,
+  getEmailTemplate,
+  renderEmailTemplate
+} from '../lib/emailDefaults';
+import type { EmailSettings, EmailTemplate, EmailTriggers } from '../types';
 
 export default function EmailSettingsPanel() {
-  const { emailSettings, emailLogs, saveEmailSettings, sendStatusEmail, toast } = useStore();
-  const [draft, setDraft] = useState<EmailSettings>(emailSettings);
+  const { emailSettings, emailLogs, settings, saveEmailSettings, sendStatusEmail, toast } = useStore();
+  const [draft, setDraft] = useState<EmailSettings>({
+    ...emailSettings,
+    templates: { ...DEFAULT_EMAIL_TEMPLATES, ...(emailSettings.templates || {}) }
+  });
+  const [activeEvent, setActiveEvent] = useState<keyof EmailTriggers>('orderPlaced');
   const [testTo, setTestTo] = useState(emailSettings.adminNotifyEmail || 'admin@adityadecor.in');
   const [saving, setSaving] = useState(false);
-  const [sendingTest, setSendingTest] = useState(false);
+  const [sendingDemo, setSendingDemo] = useState(false);
+
+  const eventMeta = EMAIL_EVENTS.find((e) => e.key === activeEvent)!;
+  const activeTemplate = getEmailTemplate(draft, activeEvent);
+  const samplePreview = renderEmailTemplate(
+    activeTemplate,
+    buildSampleVars(activeEvent, draft.senderName || settings.storeName, draft.signature)
+  );
+
+  const updateTemplate = (patch: Partial<EmailTemplate>) => {
+    setDraft((prev) => ({
+      ...prev,
+      templates: {
+        ...DEFAULT_EMAIL_TEMPLATES,
+        ...(prev.templates || {}),
+        [activeEvent]: {
+          ...getEmailTemplate(prev, activeEvent),
+          ...patch
+        }
+      }
+    }));
+  };
+
+  const insertToken = (token: string) => {
+    updateTemplate({ body: `${activeTemplate.body}${activeTemplate.body.endsWith(' ') || activeTemplate.body.endsWith('\n') ? '' : ' '}${token}` });
+  };
+
+  const resetActiveTemplate = () => {
+    setDraft((prev) => ({
+      ...prev,
+      templates: {
+        ...DEFAULT_EMAIL_TEMPLATES,
+        ...(prev.templates || {}),
+        [activeEvent]: { ...DEFAULT_EMAIL_TEMPLATES[activeEvent] }
+      }
+    }));
+    toast(`Reset "${eventMeta.shortLabel}" template to default`, 'info');
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -17,7 +65,7 @@ export default function EmailSettingsPanel() {
     setSaving(true);
     try {
       await saveEmailSettings(draft);
-      toast('Company email & notification rules saved live!', 'success');
+      toast('Company email & all 8 event templates saved live!', 'success');
     } catch (err: any) {
       toast(err.message || 'Could not save email settings.', 'error');
     } finally {
@@ -25,20 +73,25 @@ export default function EmailSettingsPanel() {
     }
   };
 
-  const sendTest = async () => {
-    if (!testTo.trim()) return toast('Enter a recipient email.', 'error');
-    setSendingTest(true);
+  const sendEventDemo = async (key: keyof EmailTriggers, recipientOverride?: string) => {
+    const meta = EMAIL_EVENTS.find((e) => e.key === key)!;
+    const tpl = getEmailTemplate(draft, key);
+    const rendered = renderEmailTemplate(tpl, buildSampleVars(key, draft.senderName || settings.storeName, draft.signature));
+    const to = (recipientOverride || meta.sampleTo).trim();
+    if (!to) return toast('Enter a valid recipient email.', 'error');
+    setSendingDemo(true);
     try {
       await sendStatusEmail({
-        toEmail: testTo.trim(),
-        subject: `[Test] Live Status Notification from ${draft.senderName}`,
-        body: `This is a test email from ${draft.senderName} (${draft.fromEmail}).\n\nReal-time status notifications for orders, payments, invoices/E-Way bills, vendor quotes, and signups are active.\n\n${draft.signature}`,
-        event: 'test',
+        toEmail: to,
+        subject: rendered.subject,
+        body: rendered.body,
+        event: `${key}_demo`,
+        ccAdmin: key === 'orderPlaced' || key === 'invoiceGenerated',
         force: true
       });
-      toast(`Test email dispatched/logged to ${testTo}!`, 'success');
+      toast(`Demo "${meta.shortLabel}" email sent to ${to}!`, 'success');
     } finally {
-      setSendingTest(false);
+      setSendingDemo(false);
     }
   };
 
@@ -49,114 +102,226 @@ export default function EmailSettingsPanel() {
     }));
   };
 
-  const triggerList: Array<{ key: keyof EmailTriggers; label: string; desc: string }> = [
-    { key: 'orderPlaced', label: 'Order Placed (Online & Offline)', desc: 'Notify customer & CC company email' },
-    { key: 'orderStatusChanged', label: 'Order Status Updated', desc: 'Confirmed, Manufacturing, Shipped, Delivered' },
-    { key: 'paymentStatusChanged', label: 'Payment Status Updated', desc: 'Paid, Partial, Refunded receipts' },
-    { key: 'invoiceGenerated', label: 'Invoice / E-Way Bill Saved', desc: 'Email confirmation when billing doc is created' },
-    { key: 'customerSignup', label: 'Customer Welcome Email', desc: 'Auto-send welcome message on sign up / add' },
-    { key: 'vendorQuoteDecision', label: 'Vendor Quote Approved / Denied', desc: 'Notify vendor with qty & admin note' },
-    { key: 'vendorPayoutSettled', label: 'Vendor Payout Settled', desc: 'Send settlement receipt to vendor' },
-    { key: 'contactUpdates', label: 'Contact / Reach Us Updates', desc: 'Notify on inquiry status or follow-up' }
-  ];
-
   return (
     <div className="space-y-5">
-      <form onSubmit={handleSave} className="rounded-xl border border-[#e5dfd5] bg-white p-5 space-y-4 text-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#efeae1] pb-3">
+      <form onSubmit={handleSave} className="space-y-5 text-xs">
+        {/* Top Sender & Trigger Card */}
+        <div className="rounded-xl border border-[#e5dfd5] bg-white p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#efeae1] pb-3">
+            <div>
+              <h2 className="font-display text-2xl font-bold flex items-center gap-2"><Mail className="h-5 w-5 text-[#926632]" /> Company Email & Real-Time Notifications</h2>
+              <p className="text-[#7a7f84]">Configure sender email, event triggers, and customize the exact email sent for each of the 8 events.</p>
+            </div>
+            <button disabled={saving} type="submit" className="inline-flex items-center gap-1.5 rounded-lg bg-[#b8864b] px-4 py-2 font-semibold text-white hover:bg-[#926632] cursor-pointer">
+              <Save className="h-3.5 w-3.5" /> {saving ? 'Saving...' : 'Save Settings & Templates'}
+            </button>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="block">
+              <span className="font-bold text-[#7a7f84]">Sender Display Name</span>
+              <input required value={draft.senderName} onChange={(e) => setDraft({ ...draft, senderName: e.target.value })} placeholder="Aditya Decor" className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
+            </label>
+            <label className="block">
+              <span className="font-bold text-[#7a7f84]">Company From Email *</span>
+              <input required type="email" value={draft.fromEmail} onChange={(e) => setDraft({ ...draft, fromEmail: e.target.value })} placeholder="orders@adityadecor.in" className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 font-semibold" />
+            </label>
+            <label className="block">
+              <span className="font-bold text-[#7a7f84]">Reply-To Email</span>
+              <input type="email" value={draft.replyToEmail} onChange={(e) => setDraft({ ...draft, replyToEmail: e.target.value })} placeholder="support@adityadecor.in" className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
+            </label>
+            <label className="block">
+              <span className="font-bold text-[#7a7f84]">Admin Alert / CC Email</span>
+              <input type="email" value={draft.adminNotifyEmail} onChange={(e) => setDraft({ ...draft, adminNotifyEmail: e.target.value })} placeholder="admin@adityadecor.in" className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
+            </label>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-4 rounded-xl border border-[#e5dfd5] bg-[#faf8f4] p-3.5">
+            <label className="block">
+              <span className="font-bold text-[#7a7f84]">Delivery Provider</span>
+              <select value={draft.provider} onChange={(e) => setDraft({ ...draft, provider: e.target.value as EmailSettings['provider'] })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-white px-3 py-2 font-semibold">
+                <option value="preview">Real-Time Outbox Log (Preview)</option>
+                <option value="resend">Resend API (via Backend ENV)</option>
+                <option value="smtp">Custom SMTP (via Backend ENV)</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className="font-bold text-[#7a7f84]">SMTP Host (optional)</span>
+              <input value={draft.smtpHost} onChange={(e) => setDraft({ ...draft, smtpHost: e.target.value })} placeholder="smtp.gmail.com" className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" />
+            </label>
+            <label className="block">
+              <span className="font-bold text-[#7a7f84]">SMTP Port</span>
+              <input type="number" value={draft.smtpPort} onChange={(e) => setDraft({ ...draft, smtpPort: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" />
+            </label>
+            <label className="block">
+              <span className="font-bold text-[#7a7f84]">SMTP Username</span>
+              <input value={draft.smtpUser} onChange={(e) => setDraft({ ...draft, smtpUser: e.target.value })} placeholder="orders@adityadecor.in" className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" />
+            </label>
+            <div className="sm:col-span-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-900">
+              <Info className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>For live external inbox delivery, set <code>RESEND_API_KEY</code> in your backend server environment. In Preview mode, every triggered email is recorded instantly in the Real-Time Email Outbox below with a one-click <strong>Mail App</strong> fallback.</span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-5 items-center">
+            <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+              <input type="checkbox" checked={draft.autoSendEnabled} onChange={(e) => setDraft({ ...draft, autoSendEnabled: e.target.checked })} className="h-4 w-4 accent-[#b8864b]" />
+              Enable automatic real-time status emails
+            </label>
+            <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+              <input type="checkbox" checked={draft.ccAdminOnOrders} onChange={(e) => setDraft({ ...draft, ccAdminOnOrders: e.target.checked })} className="h-4 w-4 accent-[#b8864b]" />
+              CC Admin Alert Email on new orders & invoices
+            </label>
+          </div>
+
           <div>
-            <h2 className="font-display text-2xl font-bold flex items-center gap-2"><Mail className="h-5 w-5 text-[#926632]" /> Company Email & Real-Time Notifications</h2>
-            <p className="text-[#7a7f84]">Set your official sender email so real-time status alerts go out to customers, vendors, and staff automatically.</p>
+            <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#926632] mb-2">Automated Event Triggers</h3>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {EMAIL_EVENTS.map((t) => (
+                <label key={t.key} className="flex items-start gap-2 rounded-xl border border-[#e5dfd5] bg-[#faf8f4] p-3 cursor-pointer hover:border-[#b8864b]">
+                  <input type="checkbox" checked={draft.triggers[t.key]} onChange={() => toggleTrigger(t.key)} className="mt-0.5 accent-[#b8864b]" />
+                  <span>
+                    <strong className="block">{t.label}</strong>
+                    <span className="text-[10px] text-[#7a7f84]">{t.desc}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
           </div>
-          <button disabled={saving} type="submit" className="inline-flex items-center gap-1.5 rounded-lg bg-[#b8864b] px-4 py-2 font-semibold text-white hover:bg-[#926632] cursor-pointer">
-            <Save className="h-3.5 w-3.5" /> {saving ? 'Saving...' : 'Save Email Settings'}
-          </button>
-        </div>
 
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className="block">
-            <span className="font-bold text-[#7a7f84]">Sender Display Name</span>
-            <input required value={draft.senderName} onChange={(e) => setDraft({ ...draft, senderName: e.target.value })} placeholder="Aditya Decor" className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-          </label>
-          <label className="block">
-            <span className="font-bold text-[#7a7f84]">Company From Email *</span>
-            <input required type="email" value={draft.fromEmail} onChange={(e) => setDraft({ ...draft, fromEmail: e.target.value })} placeholder="orders@adityadecor.in" className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 font-semibold" />
-          </label>
-          <label className="block">
-            <span className="font-bold text-[#7a7f84]">Reply-To Email</span>
-            <input type="email" value={draft.replyToEmail} onChange={(e) => setDraft({ ...draft, replyToEmail: e.target.value })} placeholder="support@adityadecor.in" className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-          </label>
-          <label className="block">
-            <span className="font-bold text-[#7a7f84]">Admin Alert / CC Email</span>
-            <input type="email" value={draft.adminNotifyEmail} onChange={(e) => setDraft({ ...draft, adminNotifyEmail: e.target.value })} placeholder="admin@adityadecor.in" className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
+            <span className="font-bold text-[#7a7f84]">Shared Email Signature (used via <code>{'{{signature}}'}</code>)</span>
+            <textarea rows={3} value={draft.signature} onChange={(e) => setDraft({ ...draft, signature: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
           </label>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-4 rounded-xl border border-[#e5dfd5] bg-[#faf8f4] p-3.5">
-          <label className="block">
-            <span className="font-bold text-[#7a7f84]">Delivery Provider</span>
-            <select value={draft.provider} onChange={(e) => setDraft({ ...draft, provider: e.target.value as EmailSettings['provider'] })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-white px-3 py-2 font-semibold">
-              <option value="preview">Real-Time Outbox Log (Preview)</option>
-              <option value="resend">Resend API (via Backend ENV)</option>
-              <option value="smtp">Custom SMTP (via Backend ENV)</option>
-            </select>
-          </label>
-          <label className="block">
-            <span className="font-bold text-[#7a7f84]">SMTP Host (optional)</span>
-            <input value={draft.smtpHost} onChange={(e) => setDraft({ ...draft, smtpHost: e.target.value })} placeholder="smtp.gmail.com" className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" />
-          </label>
-          <label className="block">
-            <span className="font-bold text-[#7a7f84]">SMTP Port</span>
-            <input type="number" value={draft.smtpPort} onChange={(e) => setDraft({ ...draft, smtpPort: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" />
-          </label>
-          <label className="block">
-            <span className="font-bold text-[#7a7f84]">SMTP Username</span>
-            <input value={draft.smtpUser} onChange={(e) => setDraft({ ...draft, smtpUser: e.target.value })} placeholder="orders@adityadecor.in" className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" />
-          </label>
-          <div className="sm:col-span-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-900">
-            <Info className="h-4 w-4 shrink-0 mt-0.5" />
-            <span>For live external inbox delivery, set <code>RESEND_API_KEY</code> (or SMTP credentials) in your backend server environment. In Preview mode, every triggered email is recorded instantly in the Real-Time Email Outbox below with a one-click <strong>Open in Mail App</strong> fallback.</span>
+        {/* Event Email Templates Editor & Live Preview */}
+        <div className="rounded-xl border border-[#e5dfd5] bg-white p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#efeae1] pb-3">
+            <div>
+              <h3 className="text-sm font-bold">Event Demo Email Templates (All 8 Event Types)</h3>
+              <p className="text-[11px] text-[#7a7f84]">Select any event below to customize its subject & body, preview the rendered email live, or send a demo email immediately.</p>
+            </div>
+            <button
+              type="button"
+              onClick={resetActiveTemplate}
+              className="inline-flex items-center gap-1 rounded-lg border border-[#e5dfd5] px-3 py-1.5 font-semibold hover:bg-[#faf8f4] cursor-pointer"
+            >
+              <RotateCcw className="h-3.5 w-3.5" /> Reset This Template
+            </button>
           </div>
-        </div>
 
-        <div className="flex flex-wrap gap-5 items-center">
-          <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
-            <input type="checkbox" checked={draft.autoSendEnabled} onChange={(e) => setDraft({ ...draft, autoSendEnabled: e.target.checked })} className="h-4 w-4 accent-[#b8864b]" />
-            Enable automatic real-time status emails
-          </label>
-          <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
-            <input type="checkbox" checked={draft.ccAdminOnOrders} onChange={(e) => setDraft({ ...draft, ccAdminOnOrders: e.target.checked })} className="h-4 w-4 accent-[#b8864b]" />
-            CC Admin Alert Email on new orders & invoices
-          </label>
-        </div>
+          {/* Event Switcher Pills */}
+          <div className="flex flex-wrap gap-1.5">
+            {EMAIL_EVENTS.map((ev) => {
+              const enabled = draft.triggers[ev.key];
+              return (
+                <button
+                  key={ev.key}
+                  type="button"
+                  onClick={() => setActiveEvent(ev.key)}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                    activeEvent === ev.key
+                      ? 'bg-[#141618] text-white'
+                      : 'border border-[#e5dfd5] bg-[#faf8f4] text-[#4e5358] hover:border-[#b8864b]'
+                  }`}
+                >
+                  <span className={`h-2 w-2 rounded-full ${enabled ? 'bg-emerald-500' : 'bg-stone-300'}`} />
+                  {ev.shortLabel}
+                </button>
+              );
+            })}
+          </div>
 
-        <div>
-          <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#926632] mb-2">Automated Event Triggers</h3>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            {triggerList.map((t) => (
-              <label key={t.key} className="flex items-start gap-2 rounded-xl border border-[#e5dfd5] bg-[#faf8f4] p-3 cursor-pointer hover:border-[#b8864b]">
-                <input type="checkbox" checked={draft.triggers[t.key]} onChange={() => toggleTrigger(t.key)} className="mt-0.5 accent-[#b8864b]" />
-                <span>
-                  <strong className="block">{t.label}</strong>
-                  <span className="text-[10px] text-[#7a7f84]">{t.desc}</span>
+          {/* Editor + Live Preview Side-by-Side */}
+          <div className="grid gap-4 lg:grid-cols-2 items-start">
+            <div className="space-y-3 rounded-xl border border-[#e5dfd5] bg-[#faf8f4] p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#926632]">{eventMeta.label}</span>
+                <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${draft.triggers[activeEvent] ? 'bg-emerald-50 text-emerald-700' : 'bg-stone-200 text-stone-600'}`}>
+                  {draft.triggers[activeEvent] ? 'Auto-Trigger ON' : 'Auto-Trigger OFF'}
                 </span>
+              </div>
+
+              <label className="block">
+                <span className="font-bold text-[#7a7f84]">Email Subject</span>
+                <input
+                  value={activeTemplate.subject}
+                  onChange={(e) => updateTemplate({ subject: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-white px-3 py-2 font-semibold"
+                />
               </label>
-            ))}
+
+              <div>
+                <span className="block font-bold text-[#7a7f84] mb-1">Insert Dynamic Variable</span>
+                <div className="flex flex-wrap gap-1">
+                  {eventMeta.vars.map((v) => (
+                    <button
+                      key={v.token}
+                      type="button"
+                      onClick={() => insertToken(v.token)}
+                      className="rounded-md border border-[#e2d1b6] bg-white px-2 py-0.5 font-mono text-[10px] font-semibold text-[#926632] hover:bg-[#f5ecdf] cursor-pointer"
+                      title={`Sample: ${v.sample}`}
+                    >
+                      {v.token}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <label className="block">
+                <span className="font-bold text-[#7a7f84]">Email Body</span>
+                <textarea
+                  rows={8}
+                  value={activeTemplate.body}
+                  onChange={(e) => updateTemplate({ body: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-white px-3 py-2 font-mono text-[11px] leading-relaxed"
+                />
+              </label>
+
+              <button
+                type="button"
+                disabled={sendingDemo}
+                onClick={() => sendEventDemo(activeEvent)}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#141618] py-2 font-semibold text-white hover:bg-[#926632] disabled:opacity-50 cursor-pointer"
+              >
+                <Send className="h-3.5 w-3.5" /> Send Demo "{eventMeta.shortLabel}" Email ({eventMeta.sampleTo})
+              </button>
+            </div>
+
+            {/* Live Rendered Email Preview */}
+            <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-hidden shadow-sm">
+              <div className="flex items-center justify-between border-b border-[#efeae1] bg-[#141618] px-4 py-2.5 text-white">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold">
+                  <Eye className="h-3.5 w-3.5 text-[#e4c192]" /> Live Rendered Preview — {eventMeta.shortLabel}
+                </span>
+                <span className="text-[10px] text-[#e4c192] uppercase">Sample Data</span>
+              </div>
+              <div className="border-b border-[#efeae1] bg-[#faf8f4] px-4 py-2.5 space-y-0.5 text-[11px]">
+                <div><span className="font-bold text-[#7a7f84]">From:</span> {draft.senderName} &lt;{draft.fromEmail}&gt;</div>
+                <div><span className="font-bold text-[#7a7f84]">To:</span> {eventMeta.sampleTo}</div>
+                {(activeEvent === 'orderPlaced' || activeEvent === 'invoiceGenerated') && draft.ccAdminOnOrders && (
+                  <div><span className="font-bold text-[#7a7f84]">CC:</span> {draft.adminNotifyEmail}</div>
+                )}
+                <div className="pt-1 text-xs">
+                  <span className="font-bold text-[#7a7f84]">Subject:</span>{' '}
+                  <strong className="text-[#141618]">{samplePreview.subject}</strong>
+                </div>
+              </div>
+              <div className="px-5 py-4 text-[12px] leading-relaxed text-[#2c3034] whitespace-pre-line">
+                {samplePreview.body}
+              </div>
+            </div>
           </div>
         </div>
-
-        <label className="block">
-          <span className="font-bold text-[#7a7f84]">Email Signature</span>
-          <textarea rows={2} value={draft.signature} onChange={(e) => setDraft({ ...draft, signature: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-        </label>
       </form>
 
-      {/* Send Test Email */}
+      {/* Send Test Email for Selected Event */}
       <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-[#e5dfd5] bg-white px-5 py-3.5 text-xs">
-        <strong className="inline-flex items-center gap-1.5"><CheckCircle2 className="h-4 w-4 text-emerald-600" /> Test Email Configuration:</strong>
+        <strong className="inline-flex items-center gap-1.5"><CheckCircle2 className="h-4 w-4 text-emerald-600" /> Quick Test Active Event ({eventMeta.shortLabel}):</strong>
         <input type="email" value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder="recipient@example.com" className="h-8 w-64 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3" />
-        <button disabled={sendingTest} type="button" onClick={sendTest} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#141618] px-3.5 font-semibold text-white hover:bg-[#926632] cursor-pointer">
-          <Send className="h-3.5 w-3.5" /> {sendingTest ? 'Sending...' : 'Send Test Email'}
+        <button disabled={sendingDemo} type="button" onClick={() => sendEventDemo(activeEvent, testTo)} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#141618] px-3.5 font-semibold text-white hover:bg-[#926632] cursor-pointer">
+          <Send className="h-3.5 w-3.5" /> {sendingDemo ? 'Sending...' : 'Send Demo Email'}
         </button>
       </div>
 
@@ -195,7 +360,7 @@ export default function EmailSettingsPanel() {
             </div>
           ))}
           {emailLogs.length === 0 && (
-            <div className="p-8 text-center text-[#7a7f84]">No status emails triggered yet. Click <strong>Send Test Email</strong> above or update any order/vendor/contact status!</div>
+            <div className="p-8 text-center text-[#7a7f84]">No status emails triggered yet. Pick any event template above and click <strong>Send Demo Email</strong>!</div>
           )}
         </div>
       </div>

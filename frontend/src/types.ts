@@ -452,6 +452,11 @@ export interface EmailTriggers {
   contactUpdates: boolean;
 }
 
+export interface EmailTemplate {
+  subject: string;
+  body: string;
+}
+
 export interface EmailSettings {
   senderName: string;
   fromEmail: string;
@@ -464,6 +469,7 @@ export interface EmailSettings {
   provider: 'preview' | 'resend' | 'smtp';
   autoSendEnabled: boolean;
   triggers: EmailTriggers;
+  templates?: Partial<Record<keyof EmailTriggers, EmailTemplate>>;
   signature: string;
 }
 
