@@ -361,6 +361,7 @@ export type InvoiceDocType =
 export type DocBlockType = 'text' | 'image' | 'badge' | 'divider' | 'box';
 export type DocBlockPlacement = 'above_header' | 'after_header' | 'after_party' | 'after_table' | 'footer' | 'floating';
 export type DocSectionKey = 'header' | 'party' | 'table' | 'summary' | 'footer';
+export type DocHeaderLayout = 'split-right' | 'split-left' | 'stacked' | 'centered';
 
 export interface DocCustomBlock {
   id: string;
@@ -387,6 +388,7 @@ export interface DocTypeConfig {
   terms: string;
   extraNote: string;
   validityLabel: string;
+  headerLayout?: DocHeaderLayout;
   sectionOrder?: DocSectionKey[];
   customBlocks?: DocCustomBlock[];
 }

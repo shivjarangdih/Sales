@@ -16,6 +16,7 @@ import type {
   DocBlockPlacement,
   DocBlockType,
   DocCustomBlock,
+  DocHeaderLayout,
   DocSectionKey,
   DocTypeConfig,
   InvoiceDocType,
@@ -413,7 +414,41 @@ export default function InvoiceDesignerPanel() {
             </div>
           )}
 
-          {/* 3. Section Order (Tax Invoice vertical reordering) */}
+          {/* 3. Header Title Position (Left / Right Compact / Stacked / Center) */}
+          {previewType !== 'EWAY_BILL' && (
+            <div className="rounded-xl border border-[#e5dfd5] bg-[#faf8f4] p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#926632]">Header Info Position</h3>
+                <span className="text-[10px] text-[#7a7f84]">Doc #, Date & Badge</span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {([
+                  { id: 'split-right', label: 'Right Side' },
+                  { id: 'split-left', label: 'Left Side' },
+                  { id: 'stacked', label: 'Below' },
+                  { id: 'centered', label: 'Centered' }
+                ] as Array<{ id: DocHeaderLayout; label: string }>).map((opt) => {
+                  const active = (activeDocCfg.headerLayout || 'split-right') === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => updateDocCfg({ headerLayout: opt.id })}
+                      className={`rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+                        active
+                          ? 'border-[#141618] bg-[#141618] text-white'
+                          : 'border-[#e5dfd5] bg-white text-[#4e5358] hover:border-[#b8864b]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 4. Section Order (Tax Invoice vertical reordering) */}
           {previewType === 'TAX_INVOICE' && (
             <div className="rounded-xl border border-[#e5dfd5] bg-[#faf8f4] p-3.5 space-y-1.5">
               <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#926632]">Section Order (Move Sections Up / Down)</h3>
@@ -507,7 +542,7 @@ export default function InvoiceDesignerPanel() {
 
           {editMode && (
             <p className="rounded-lg border border-[#e2d1b6] bg-[#faf4ea] px-3 py-1.5 text-[11px] text-[#7c5627]">
-              <strong>Visual Edit Mode ON:</strong> Click any custom object to edit it, or <strong>drag floating stamps / watermarks / seals</strong> directly anywhere on the page! Use <strong>Section Order ↑/↓</strong> on the left to reorder sections.
+              <strong>Visual Edit Mode ON:</strong> Click any custom object to edit it, or <strong>drag floating stamps / watermarks / seals</strong> directly on the page. Use <strong>Header Info Position</strong> to place the Doc #/Date block on the <strong>Right, Left, Below, or Center</strong>, and <strong>Section Order ↑/↓</strong> to reorder sections.
             </p>
           )}
 
