@@ -1,4 +1,4 @@
-import type { BillingDocument, InvoiceDocType, InvoiceTemplate, Order } from '../types';
+import type { BillingDocument, InvoiceDocType, InvoiceTemplate, Order, User, Vendor } from '../types';
 
 export const DOC_TYPE_META: Record<InvoiceDocType, { label: string; shortLabel: string; prefix: string; badgeCls: string; title: string }> = {
   TAX_INVOICE: { label: 'Tax Invoice', shortLabel: 'Tax Invoice', prefix: 'INV', badgeCls: 'bg-amber-50 text-amber-800', title: 'TAX INVOICE' },
@@ -67,7 +67,19 @@ export function generateDocNumber(type: InvoiceDocType): string {
   return `${prefix}-2026-${Math.floor(1000 + Math.random() * 8999)}`;
 }
 
-export function orderToBillingDoc(order: Order, docType: InvoiceDocType, taxRate = 18): BillingDocument {
+export function formatPartyAddress(p: { address?: string; city?: string; stateName?: string; pincode?: string }): string {
+  const parts = [p.address, p.city, p.stateName].filter(Boolean).map((s) => s!.trim());
+  const base = parts.join(', ');
+  return p.pincode?.trim() ? `${base}${base ? ' - ' : ''}${p.pincode.trim()}` : base;
+}
+
+export function orderToBillingDoc(
+  order: Order,
+  docType: InvoiceDocType,
+  taxRate = 18,
+  customer?: User | null,
+  companyStateCode = '06'
+): BillingDocument {
   const items = (order.items || []).map((i) => ({
     name: `${i.name}${i.color ? ` (${i.color})` : ''}`,
     hsnCode: '9406',
@@ -78,6 +90,15 @@ export function orderToBillingDoc(order: Order, docType: InvoiceDocType, taxRate
   }));
   const totals = computeDocTotals(items, order.discount || 0, order.shipping || 0);
   const dateStr = (order.createdAt || new Date().toISOString()).slice(0, 10);
+  const resolvedGstin = (order.customerGstin || customer?.gstin || '').toUpperCase();
+  const resolvedAddr = order.shippingAddress || (customer ? formatPartyAddress(customer) : '');
+  const resolvedState = customer?.stateName
+    ? `${customer.stateName}${customer.stateCode ? ` (${customer.stateCode})` : ''}`
+    : (order.shippingAddress.split(',').slice(-1)[0]?.trim() || 'Haryana (06)');
+  const custCode = customer?.stateCode || (resolvedGstin.length >= 2 ? resolvedGstin.slice(0, 2) : '');
+  const taxMode: 'INTRA' | 'INTER' = custCode && companyStateCode && custCode !== companyStateCode ? 'INTER' : 'INTRA';
+  const displayName = customer?.companyName ? `${customer.companyName} (${order.customerName})` : order.customerName;
+
   return {
     id: `doc-${Date.now()}`,
     docNumber: docType === 'TAX_INVOICE' ? order.orderNumber.replace('ORD', 'INV') : generateDocNumber(docType),
@@ -86,14 +107,14 @@ export function orderToBillingDoc(order: Order, docType: InvoiceDocType, taxRate
     linkedOrderNumber: order.orderNumber,
     docDate: dateStr,
     dueDate: '',
-    customerName: order.customerName,
-    customerEmail: order.customerEmail,
-    customerPhone: order.customerPhone,
-    customerAddress: order.shippingAddress,
-    customerGstin: order.customerGstin || '',
-    placeOfSupply: order.shippingAddress.split(',').slice(-1)[0]?.trim() || 'Haryana (06)',
+    customerName: displayName,
+    customerEmail: order.customerEmail || customer?.email || '',
+    customerPhone: order.customerPhone || customer?.phone || '',
+    customerAddress: resolvedAddr,
+    customerGstin: resolvedGstin,
+    placeOfSupply: resolvedState,
     orderSource: order.orderSource || 'ONLINE',
-    taxMode: 'INTRA',
+    taxMode,
     paymentTerms: order.paymentStatus === 'PAID' ? 'Paid in Full' : 'Due on Delivery',
     paymentMethod: order.paymentMethod || 'UPI / Card',
     ewayBillNo: docType === 'EWAY_BILL' ? `EWB-${Math.floor(100000000000 + Math.random() * 899999999999)}` : '',
@@ -112,6 +133,61 @@ export function orderToBillingDoc(order: Order, docType: InvoiceDocType, taxRate
     total: order.total ?? totals.total,
     notes: order.notes || '',
     status: order.paymentStatus === 'PAID' ? 'PAID' : 'ISSUED',
+    createdAt: new Date().toISOString()
+  };
+}
+
+export function vendorToBillingDoc(
+  vendor: Vendor,
+  docType: InvoiceDocType = 'TAX_INVOICE',
+  taxRate = 18,
+  companyStateCode = '06'
+): BillingDocument {
+  const vendorCode = vendor.stateCode || (vendor.gstin && vendor.gstin.length >= 2 ? vendor.gstin.slice(0, 2) : '');
+  const taxMode: 'INTRA' | 'INTER' = vendorCode && companyStateCode && vendorCode !== companyStateCode ? 'INTER' : 'INTRA';
+  const amount = Math.max(0, Number(vendor.pendingPayout || 0));
+  const items = [{
+    name: `Vendor Supply / Settlement — ${vendor.specialty || vendor.name}`,
+    hsnCode: '9406',
+    qty: 1,
+    unitPrice: amount,
+    taxPercent: taxRate
+  }];
+  const totals = computeDocTotals(items, 0, 0);
+  return {
+    id: `doc-${Date.now()}`,
+    docNumber: generateDocNumber(docType),
+    docType,
+    linkedOrderId: null,
+    linkedOrderNumber: '',
+    docDate: new Date().toISOString().slice(0, 10),
+    dueDate: '',
+    customerName: `${vendor.name}${vendor.contactPerson ? ` (${vendor.contactPerson})` : ''}`,
+    customerEmail: vendor.email,
+    customerPhone: vendor.phone,
+    customerAddress: formatPartyAddress(vendor) || vendor.city,
+    customerGstin: (vendor.gstin || '').toUpperCase(),
+    placeOfSupply: vendor.stateName ? `${vendor.stateName}${vendor.stateCode ? ` (${vendor.stateCode})` : ''}` : (vendor.city || 'Haryana (06)'),
+    orderSource: 'VENDOR',
+    taxMode,
+    paymentTerms: 'Vendor Settlement',
+    paymentMethod: vendor.upiRef ? `UPI (${vendor.upiRef})` : 'Bank Transfer / NEFT',
+    ewayBillNo: '',
+    ewayValidUntil: '',
+    vehicleNo: '',
+    transporterName: '',
+    transporterId: '',
+    lrNumber: '',
+    distanceKm: '',
+    supplyType: 'Inward / Vendor Settlement',
+    items,
+    discount: 0,
+    shipping: 0,
+    subtotal: totals.subtotal,
+    tax: totals.tax,
+    total: totals.total,
+    notes: vendor.pan ? `Vendor PAN: ${vendor.pan}` : '',
+    status: 'DRAFT',
     createdAt: new Date().toISOString()
   };
 }

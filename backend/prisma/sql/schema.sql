@@ -51,6 +51,12 @@ CREATE TABLE IF NOT EXISTS `vendors` (
   `email` VARCHAR(180) NOT NULL,
   `phone` VARCHAR(40) NOT NULL DEFAULT '',
   `city` VARCHAR(80) NOT NULL DEFAULT '',
+  `address` TEXT NULL,
+  `gstin` VARCHAR(32) NOT NULL DEFAULT '',
+  `pan` VARCHAR(20) NOT NULL DEFAULT '',
+  `stateName` VARCHAR(80) NOT NULL DEFAULT '',
+  `stateCode` VARCHAR(10) NOT NULL DEFAULT '',
+  `pincode` VARCHAR(16) NOT NULL DEFAULT '',
   `specialty` VARCHAR(200) NOT NULL DEFAULT '',
   `commissionPercent` DECIMAL(5,2) NOT NULL DEFAULT 12.00,
   `rating` DECIMAL(3,2) NOT NULL DEFAULT 4.80,
@@ -74,6 +80,12 @@ CREATE TABLE IF NOT EXISTS `users` (
   `phone` VARCHAR(40) NOT NULL DEFAULT '',
   `city` VARCHAR(80) NOT NULL DEFAULT '',
   `address` TEXT NULL,
+  `companyName` VARCHAR(150) NOT NULL DEFAULT '',
+  `gstin` VARCHAR(32) NOT NULL DEFAULT '',
+  `pan` VARCHAR(20) NOT NULL DEFAULT '',
+  `stateName` VARCHAR(80) NOT NULL DEFAULT '',
+  `stateCode` VARCHAR(10) NOT NULL DEFAULT '',
+  `pincode` VARCHAR(16) NOT NULL DEFAULT '',
   `source` VARCHAR(40) NOT NULL DEFAULT 'ONLINE',
   `notes` TEXT NULL,
   `customPermissionsJson` JSON NULL,
@@ -345,4 +357,18 @@ CREATE TABLE IF NOT EXISTS `billing_documents` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `billing_documents_docNumber_key` (`docNumber`),
   KEY `billing_documents_docType_idx` (`docType`)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS `email_logs` (
+  `id` VARCHAR(64) NOT NULL,
+  `fromEmail` VARCHAR(180) NOT NULL,
+  `toEmail` VARCHAR(180) NOT NULL,
+  `ccEmail` VARCHAR(180) NOT NULL DEFAULT '',
+  `subject` VARCHAR(255) NOT NULL,
+  `body` TEXT NOT NULL,
+  `event` VARCHAR(60) NOT NULL DEFAULT 'manual',
+  `status` VARCHAR(30) NOT NULL DEFAULT 'LOGGED',
+  `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  KEY `email_logs_createdAt_idx` (`createdAt`)
 ) ENGINE=InnoDB;

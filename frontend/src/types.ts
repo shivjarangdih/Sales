@@ -53,6 +53,12 @@ export interface Vendor {
   email: string;
   phone: string;
   city: string;
+  address?: string;
+  gstin?: string;
+  pan?: string;
+  stateName?: string;
+  stateCode?: string;
+  pincode?: string;
   specialty: string;
   commissionPercent: number;
   rating: number;
@@ -127,7 +133,12 @@ export interface User {
   phone: string;
   city: string;
   address?: string;
+  companyName?: string;
   gstin?: string;
+  pan?: string;
+  stateName?: string;
+  stateCode?: string;
+  pincode?: string;
   source?: string;
   notes?: string;
   customPermissions?: PermissionKey[] | null;
@@ -408,5 +419,43 @@ export interface BillingDocument {
   total: number;
   notes: string;
   status: 'DRAFT' | 'ISSUED' | 'PAID' | 'CANCELLED';
+  createdAt: string;
+}
+
+export interface EmailTriggers {
+  orderPlaced: boolean;
+  orderStatusChanged: boolean;
+  paymentStatusChanged: boolean;
+  invoiceGenerated: boolean;
+  customerSignup: boolean;
+  vendorQuoteDecision: boolean;
+  vendorPayoutSettled: boolean;
+  contactUpdates: boolean;
+}
+
+export interface EmailSettings {
+  senderName: string;
+  fromEmail: string;
+  replyToEmail: string;
+  adminNotifyEmail: string;
+  ccAdminOnOrders: boolean;
+  smtpHost: string;
+  smtpPort: number;
+  smtpUser: string;
+  provider: 'preview' | 'resend' | 'smtp';
+  autoSendEnabled: boolean;
+  triggers: EmailTriggers;
+  signature: string;
+}
+
+export interface EmailLogEntry {
+  id: string;
+  fromEmail: string;
+  toEmail: string;
+  ccEmail: string;
+  subject: string;
+  body: string;
+  event: string;
+  status: 'SENT' | 'LOGGED' | 'FAILED';
   createdAt: string;
 }

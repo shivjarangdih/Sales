@@ -7,6 +7,9 @@ import type {
   ContactQuery,
   Coupon,
   CurrencyCode,
+  EmailLogEntry,
+  EmailSettings,
+  EmailTriggers,
   InvoiceTemplate,
   Order,
   PageContent,
@@ -64,6 +67,8 @@ interface StoreContextValue {
   auditLogs: AuditLog[];
   invoiceTemplate: InvoiceTemplate;
   billingDocs: BillingDocument[];
+  emailSettings: EmailSettings;
+  emailLogs: EmailLogEntry[];
   user: User | null;
   cart: CartItem[];
   wishlist: string[];
@@ -77,12 +82,20 @@ interface StoreContextValue {
   clearCart: () => void;
   toggleWishlist: (productId: string) => void;
   login: (email: string, password: string) => Promise<User>;
-  register: (payload: { name: string; email: string; password: string; phone?: string; city?: string }) => Promise<User>;
+  register: (payload: {
+    name: string; email: string; password: string; phone?: string; city?: string;
+    companyName?: string; gstin?: string; address?: string; stateName?: string; stateCode?: string; pincode?: string;
+  }) => Promise<User>;
   logout: () => void;
   refreshStore: () => Promise<void>;
   savePageContent: (next: PageContent) => Promise<void>;
   saveRolePermissions: (next: RolePermissionsMap) => Promise<void>;
   saveInvoiceTemplate: (next: InvoiceTemplate) => Promise<void>;
+  saveEmailSettings: (next: EmailSettings) => Promise<void>;
+  sendStatusEmail: (payload: {
+    toEmail: string; subject: string; body: string; event: string;
+    triggerKey?: keyof EmailTriggers; ccAdmin?: boolean; force?: boolean;
+  }) => Promise<void>;
   setBillingDocs: React.Dispatch<React.SetStateAction<BillingDocument[]>>;
   logActivity: (action: string, category?: string, actorOverride?: string) => void;
   recordDemoOrder: (order: Order) => void;
@@ -145,6 +158,30 @@ function pruneOldLogs(list: AuditLog[]): AuditLog[] {
     .slice(0, 500);
 }
 
+const DEFAULT_EMAIL_SETTINGS: EmailSettings = {
+  senderName: 'Aditya Decor',
+  fromEmail: 'orders@adityadecor.in',
+  replyToEmail: 'hello@adityadecor.in',
+  adminNotifyEmail: 'admin@adityadecor.in',
+  ccAdminOnOrders: true,
+  smtpHost: '',
+  smtpPort: 587,
+  smtpUser: '',
+  provider: 'preview',
+  autoSendEnabled: true,
+  triggers: {
+    orderPlaced: true,
+    orderStatusChanged: true,
+    paymentStatusChanged: true,
+    invoiceGenerated: true,
+    customerSignup: true,
+    vendorQuoteDecision: true,
+    vendorPayoutSettled: true,
+    contactUpdates: true
+  },
+  signature: 'Warm regards,\nAditya Decor Team\nhello@adityadecor.in • +91 98200 44120'
+};
+
 function loadInitialLogs(): AuditLog[] {
   const saved = loadLocal<AuditLog[] | null>('auditLogs', null);
   if (!saved || !Array.isArray(saved) || saved.length === 0) return DEMO_LOGS;
@@ -183,6 +220,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     ...loadLocal<Partial<InvoiceTemplate>>('invoiceTemplate', {})
   }));
   const [billingDocs, setBillingDocs] = useState<BillingDocument[]>(() => loadLocal<BillingDocument[]>('billingDocs', []));
+  const [emailSettings, setEmailSettings] = useState<EmailSettings>(() => {
+    const saved = loadLocal<Partial<EmailSettings>>('emailSettings', {});
+    return {
+      ...DEFAULT_EMAIL_SETTINGS,
+      ...saved,
+      triggers: { ...DEFAULT_EMAIL_SETTINGS.triggers, ...(saved.triggers || {}) }
+    };
+  });
+  const [emailLogs, setEmailLogs] = useState<EmailLogEntry[]>(() => loadLocal<EmailLogEntry[]>('emailLogs', []));
   const [demoOrders, setDemoOrders] = useState<Order[]>(() => loadLocal('orders', DEMO_ORDERS));
   const [user, setUser] = useState<User | null>(() => {
     try {
@@ -221,6 +267,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (parsed.auditLogs) setAuditLogs(pruneOldLogs(parsed.auditLogs));
     if (parsed.invoiceTemplate) setInvoiceTemplate({ ...DEFAULT_INVOICE_TEMPLATE, ...parsed.invoiceTemplate });
     if (parsed.billingDocs) setBillingDocs(parsed.billingDocs);
+    if (parsed.emailSettings) setEmailSettings({ ...DEFAULT_EMAIL_SETTINGS, ...parsed.emailSettings, triggers: { ...DEFAULT_EMAIL_SETTINGS.triggers, ...(parsed.emailSettings.triggers || {}) } });
+    if (parsed.emailLogs) setEmailLogs(parsed.emailLogs);
     if (parsed.orders) setDemoOrders(parsed.orders);
     setTimeout(() => { applyingRemote.current = false; }, 50);
   }, []);
@@ -245,7 +293,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const snapshot = {
       settings, pageContent, promotions, categories, products, coupons,
       reviews, vendors, contacts, vendorQuotes, users: localUsers, rolePermissions,
-      auditLogs, invoiceTemplate, billingDocs, orders: demoOrders,
+      auditLogs, invoiceTemplate, billingDocs, emailSettings, emailLogs, orders: demoOrders,
       _ts: Date.now()
     };
     try {
@@ -254,7 +302,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore quota error
     }
-  }, [demoMode, settings, pageContent, promotions, categories, products, coupons, reviews, vendors, contacts, vendorQuotes, localUsers, rolePermissions, auditLogs, invoiceTemplate, billingDocs, demoOrders]);
+  }, [demoMode, settings, pageContent, promotions, categories, products, coupons, reviews, vendors, contacts, vendorQuotes, localUsers, rolePermissions, auditLogs, invoiceTemplate, billingDocs, emailSettings, emailLogs, demoOrders]);
 
   // Keep active user's role & customPermissions in sync when Admin edits them live
   useEffect(() => {
@@ -437,7 +485,61 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return safe;
   };
 
-  const register = async (payload: { name: string; email: string; password: string; phone?: string; city?: string }): Promise<User> => {
+  const saveEmailSettings = async (next: EmailSettings) => {
+    if (!demoMode && isApiConfigured()) {
+      await apiRequest('/api/email/settings', { method: 'PUT', body: JSON.stringify(next) });
+    }
+    setEmailSettings(next);
+    logActivity(`Updated company email settings (${next.fromEmail})`, 'email');
+  };
+
+  const sendStatusEmail = useCallback(async (payload: {
+    toEmail: string; subject: string; body: string; event: string;
+    triggerKey?: keyof EmailTriggers; ccAdmin?: boolean; force?: boolean;
+  }) => {
+    if (!payload.toEmail || payload.toEmail.endsWith('@adityadecor.local')) return;
+    if (!payload.force) {
+      if (!emailSettings.autoSendEnabled) return;
+      if (payload.triggerKey && !emailSettings.triggers[payload.triggerKey]) return;
+    }
+    const ccEmail = payload.ccAdmin && emailSettings.ccAdminOnOrders ? emailSettings.adminNotifyEmail : '';
+    let status: EmailLogEntry['status'] = 'LOGGED';
+    if (!demoMode && isApiConfigured()) {
+      try {
+        const res = await apiRequest<EmailLogEntry>('/api/email/send', {
+          method: 'POST',
+          body: JSON.stringify({
+            fromEmail: emailSettings.fromEmail,
+            toEmail: payload.toEmail,
+            ccEmail,
+            subject: payload.subject,
+            body: payload.body,
+            event: payload.event
+          })
+        });
+        status = res.status;
+      } catch {
+        status = 'FAILED';
+      }
+    }
+    const entry: EmailLogEntry = {
+      id: `eml-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+      fromEmail: emailSettings.fromEmail,
+      toEmail: payload.toEmail,
+      ccEmail,
+      subject: payload.subject,
+      body: payload.body,
+      event: payload.event,
+      status,
+      createdAt: new Date().toISOString()
+    };
+    setEmailLogs((prev) => [entry, ...prev].slice(0, 200));
+  }, [demoMode, emailSettings]);
+
+  const register = async (payload: {
+    name: string; email: string; password: string; phone?: string; city?: string;
+    companyName?: string; gstin?: string; address?: string; stateName?: string; stateCode?: string; pincode?: string;
+  }): Promise<User> => {
     if (!demoMode && isApiConfigured()) {
       const res = await apiRequest<{ token: string; user: User }>('/api/auth/register', {
         method: 'POST',
@@ -445,6 +547,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       });
       setToken(res.token);
       setUser(res.user);
+      sendStatusEmail({
+        toEmail: res.user.email,
+        subject: `Welcome to ${settings.storeName}!`,
+        body: `Hi ${res.user.name},\n\nYour account has been created with ${settings.storeName}.\n${res.user.gstin ? `Saved GSTIN: ${res.user.gstin}\n` : ''}\nYou can now browse containers, request quotes, and track orders.\n\n${emailSettings.signature}`,
+        event: 'customer_signup',
+        triggerKey: 'customerSignup'
+      });
       return res.user;
     }
     const clean = payload.email.trim().toLowerCase();
@@ -454,11 +563,26 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const created: StoredUser = {
       id: `usr-${Date.now()}`, name: payload.name.trim(), email: clean, password: payload.password,
       role: 'CUSTOMER', status: 'ACTIVE', phone: payload.phone || '', city: payload.city || '',
+      companyName: payload.companyName?.trim() || '',
+      gstin: (payload.gstin || '').trim().toUpperCase(),
+      address: payload.address?.trim() || '',
+      stateName: payload.stateName?.trim() || '',
+      stateCode: payload.stateCode?.trim() || '',
+      pincode: payload.pincode?.trim() || '',
+      source: 'ONLINE',
       vendorId: null, totalOrders: 0, totalSpent: 0, joinedAt: new Date().toISOString()
     };
     setLocalUsers((prev) => [created, ...prev]);
     const { password: _, ...safe } = created;
     setUser(safe);
+    logActivity(`New customer registered: ${safe.name} (${safe.email})`, 'users', safe.name);
+    sendStatusEmail({
+      toEmail: safe.email,
+      subject: `Welcome to ${settings.storeName}!`,
+      body: `Hi ${safe.name},\n\nYour account has been created with ${settings.storeName}.\n${safe.gstin ? `Saved GSTIN: ${safe.gstin}\n` : ''}\nYou can now browse containers, request quotes, and track orders.\n\n${emailSettings.signature}`,
+      event: 'customer_signup',
+      triggerKey: 'customerSignup'
+    });
     return safe;
   };
 
@@ -540,6 +664,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setAuditLogs(DEMO_LOGS);
     setInvoiceTemplate(DEFAULT_INVOICE_TEMPLATE);
     setBillingDocs([]);
+    setEmailSettings(DEFAULT_EMAIL_SETTINGS);
+    setEmailLogs([]);
     setDemoOrders(DEMO_ORDERS);
     toast('Database reset to defaults', 'success');
   };
@@ -549,9 +675,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       value={{
         loading, demoMode, settings, pageContent, promotions, categories, products, coupons, reviews,
         vendors, contacts, vendorQuotes, localUsers, rolePermissions, auditLogs, invoiceTemplate, billingDocs,
+        emailSettings, emailLogs,
         user, cart, wishlist, toasts, demoOrders,
         toast, setCurrency, addToCart, updateCartQty, removeFromCart, clearCart, toggleWishlist,
-        login, register, logout, refreshStore, savePageContent, saveRolePermissions, saveInvoiceTemplate, setBillingDocs, logActivity, recordDemoOrder,
+        login, register, logout, refreshStore, savePageContent, saveRolePermissions, saveInvoiceTemplate, saveEmailSettings, sendStatusEmail, setBillingDocs, logActivity, recordDemoOrder,
         setLocalProducts: setProducts, setLocalSettings: setSettings,
         setLocalCategories: setCategories, setLocalCoupons: setCoupons,
         setLocalReviews: setReviews, setLocalPromotions: setPromotions,

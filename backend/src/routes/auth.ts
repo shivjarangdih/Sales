@@ -16,7 +16,14 @@ const registerSchema = z.object({
   email: z.string().email(),
   password: z.string().min(6).max(100),
   phone: z.string().max(40).optional(),
-  city: z.string().max(80).optional()
+  city: z.string().max(80).optional(),
+  address: z.string().max(500).optional(),
+  companyName: z.string().max(150).optional(),
+  gstin: z.string().max(32).optional(),
+  pan: z.string().max(20).optional(),
+  stateName: z.string().max(80).optional(),
+  stateCode: z.string().max(10).optional(),
+  pincode: z.string().max(16).optional()
 });
 
 authRouter.post('/login', async (req, res) => {
@@ -49,6 +56,12 @@ authRouter.post('/login', async (req, res) => {
     phone: user.phone,
     city: user.city,
     address: user.address,
+    companyName: user.companyName,
+    gstin: user.gstin,
+    pan: user.pan,
+    stateName: user.stateName,
+    stateCode: user.stateCode,
+    pincode: user.pincode,
     source: user.source,
     notes: user.notes,
     customPermissions: Array.isArray(user.customPermissionsJson) ? user.customPermissionsJson : null,
@@ -85,14 +98,26 @@ authRouter.post('/register', async (req, res) => {
       role: 'CUSTOMER',
       status: 'ACTIVE',
       phone: parsed.data.phone?.trim() || '',
-      city: parsed.data.city?.trim() || ''
+      city: parsed.data.city?.trim() || '',
+      address: parsed.data.address?.trim() || '',
+      companyName: parsed.data.companyName?.trim() || '',
+      gstin: (parsed.data.gstin || '').trim().toUpperCase(),
+      pan: (parsed.data.pan || '').trim().toUpperCase(),
+      stateName: parsed.data.stateName?.trim() || '',
+      stateCode: parsed.data.stateCode?.trim() || '',
+      pincode: parsed.data.pincode?.trim() || ''
     }
   });
   await logAudit({ userId: user.id, actor: user.name, action: `Customer registered: ${email}`, category: 'users' });
   const token = signToken({ id: user.id, name: user.name, email: user.email, role: user.role, vendorId: null });
   res.status(201).json({
     token,
-    user: { id: user.id, name: user.name, email: user.email, role: user.role, vendorId: null, phone: user.phone, city: user.city, status: user.status }
+    user: {
+      id: user.id, name: user.name, email: user.email, role: user.role, vendorId: null,
+      phone: user.phone, city: user.city, address: user.address, companyName: user.companyName,
+      gstin: user.gstin, pan: user.pan, stateName: user.stateName, stateCode: user.stateCode,
+      pincode: user.pincode, status: user.status
+    }
   });
 });
 
@@ -101,7 +126,8 @@ authRouter.get('/me', requireAuth, async (req, res) => {
     where: { id: req.user!.id },
     select: {
       id: true, name: true, email: true, role: true, vendorId: true, phone: true, city: true,
-      address: true, source: true, notes: true, customPermissionsJson: true, status: true,
+      address: true, companyName: true, gstin: true, pan: true, stateName: true, stateCode: true,
+      pincode: true, source: true, notes: true, customPermissionsJson: true, status: true,
       totalOrders: true, totalSpent: true
     }
   });
