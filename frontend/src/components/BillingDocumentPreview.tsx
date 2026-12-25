@@ -274,22 +274,67 @@ export default function BillingDocumentPreview({
     ) : null
   );
 
-  const CompanyBlock = ({ light = false }: { light?: boolean }) => (
-    <div className="flex items-start gap-3">
+  const CompanyBlock = ({ light = false, alignRight = false, centered = false }: { light?: boolean; alignRight?: boolean; centered?: boolean }) => (
+    <div className={`flex min-w-0 flex-1 gap-3 ${centered ? 'flex-col items-center text-center' : alignRight ? 'flex-row-reverse items-start text-right' : 'items-start text-left'}`}>
       <Logo />
-      <div>
+      <div className="min-w-0">
         <h2 className="font-display text-2xl font-bold leading-tight">{template.companyName}</h2>
         {template.showMotto && template.motto && <p className={`text-[11px] ${light ? 'text-white/90' : 'text-[#7a7f84]'}`}>{template.motto}</p>}
-        <p className={`mt-0.5 text-[11px] ${light ? 'text-white/85' : 'text-[#4e5358]'}`}>{template.address}</p>
-        <p className={`text-[11px] ${light ? 'text-white/85' : 'text-[#4e5358]'}`}>{template.phone} • {template.email}</p>
+        <p className={`mt-0.5 text-[11px] break-words ${light ? 'text-white/85' : 'text-[#4e5358]'}`}>{template.address}</p>
+        <p className={`text-[11px] break-words ${light ? 'text-white/85' : 'text-[#4e5358]'}`}>{template.phone} • {template.email}</p>
         {template.showGstin && (
-          <p className={`mt-0.5 text-[11px] font-mono ${light ? 'text-white' : 'text-[#141618]'}`}>
+          <p className={`mt-0.5 text-[11px] font-mono break-words ${light ? 'text-white' : 'text-[#141618]'}`}>
             GSTIN: <strong>{template.gstin || '—'}</strong>{template.pan ? ` • PAN: ${template.pan}` : ''}{template.cin ? ` • CIN: ${template.cin}` : ''}
           </p>
         )}
       </div>
     </div>
   );
+
+  const headerLayout = cfg.headerLayout || 'split-right';
+
+  const HeaderRow = ({
+    metaNode,
+    light = false,
+    className = '',
+    style
+  }: {
+    metaNode: React.ReactNode;
+    light?: boolean;
+    className?: string;
+    style?: React.CSSProperties;
+  }) => {
+    if (headerLayout === 'stacked') {
+      return (
+        <div className={`flex flex-col gap-3 ${className}`} style={style}>
+          <CompanyBlock light={light} />
+          <div className="border-t border-current/15 pt-2.5 text-left">{metaNode}</div>
+        </div>
+      );
+    }
+    if (headerLayout === 'centered') {
+      return (
+        <div className={`flex flex-col items-center gap-3 text-center ${className}`} style={style}>
+          <CompanyBlock light={light} centered />
+          <div className="text-center">{metaNode}</div>
+        </div>
+      );
+    }
+    if (headerLayout === 'split-left') {
+      return (
+        <div className={`flex items-start justify-between gap-4 ${className}`} style={style}>
+          <div className="shrink-0 max-w-[225px] text-left">{metaNode}</div>
+          <CompanyBlock light={light} alignRight />
+        </div>
+      );
+    }
+    return (
+      <div className={`flex items-start justify-between gap-4 ${className}`} style={style}>
+        <CompanyBlock light={light} />
+        <div className="shrink-0 max-w-[225px] text-right">{metaNode}</div>
+      </div>
+    );
+  };
 
   const TaxLines = () => (
     <>
@@ -429,15 +474,18 @@ export default function BillingDocumentPreview({
     return (
       <CanvasShell className="rounded-2xl border-2 border-teal-800 bg-white overflow-hidden shadow-lg text-xs">
         {renderSlot('above_header')}
-        <div className="flex flex-wrap justify-between gap-3 bg-teal-900 px-6 py-4 text-white">
-          <CompanyBlock light />
-          <div className="text-right">
-            <span className="inline-block rounded bg-white/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest">DELIVERY CHALLAN</span>
-            <p className="mt-1 font-mono text-sm font-bold">{doc.docNumber}</p>
-            <p className="text-[11px] text-teal-100">Date: {formatDate(doc.docDate)}</p>
-            <p className="text-[10px] font-semibold text-amber-200 mt-0.5">NOT FOR SALE • DISPATCH COPY</p>
-          </div>
-        </div>
+        <HeaderRow
+          light
+          className="bg-teal-900 px-6 py-4 text-white"
+          metaNode={
+            <>
+              <span className="inline-block rounded bg-white/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest">DELIVERY CHALLAN</span>
+              <p className="mt-1 font-mono text-sm font-bold">{doc.docNumber}</p>
+              <p className="text-[11px] text-teal-100">Date: {formatDate(doc.docDate)}</p>
+              <p className="text-[10px] font-semibold text-amber-200 mt-0.5">NOT FOR SALE • DISPATCH COPY</p>
+            </>
+          }
+        />
 
         <div className="p-6 space-y-4">
           {renderSlot('after_header')}
@@ -500,15 +548,17 @@ export default function BillingDocumentPreview({
           {cfg.subtitle}
         </div>
         <div className="p-6 space-y-4">
-          <div className="flex flex-wrap justify-between gap-4 border-b-2 border-sky-600 pb-4">
-            <CompanyBlock />
-            <div className="text-right">
-              <span className="inline-block rounded bg-sky-100 px-2.5 py-0.5 text-[10px] font-bold uppercase text-sky-900">PROFORMA INVOICE</span>
-              <p className="mt-1 font-mono text-sm font-bold">{doc.docNumber}</p>
-              <p className="text-[#7a7f84]">Date: {formatDate(doc.docDate)}</p>
-              <p className="mt-0.5 inline-block rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-800">{doc.validDays || cfg.validityLabel}</p>
-            </div>
-          </div>
+          <HeaderRow
+            className="border-b-2 border-sky-600 pb-4"
+            metaNode={
+              <>
+                <span className="inline-block rounded bg-sky-100 px-2.5 py-0.5 text-[10px] font-bold uppercase text-sky-900">PROFORMA INVOICE</span>
+                <p className="mt-1 font-mono text-sm font-bold">{doc.docNumber}</p>
+                <p className="text-[#7a7f84]">Date: {formatDate(doc.docDate)}</p>
+                <p className="mt-0.5 inline-block rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-800">{doc.validDays || cfg.validityLabel}</p>
+              </>
+            }
+          />
           {renderSlot('after_header')}
 
           <div className="grid sm:grid-cols-2 gap-3 rounded-xl bg-sky-50/50 border border-sky-100 p-4">
@@ -572,14 +622,18 @@ export default function BillingDocumentPreview({
       <CanvasShell className="rounded-2xl border-2 bg-white overflow-hidden shadow-lg text-xs" >
         <div style={{ borderColor: accent }}>
           {renderSlot('above_header')}
-          <div className="flex flex-wrap justify-between gap-4 px-6 py-4 text-white" style={{ backgroundColor: accent }}>
-            <CompanyBlock light />
-            <div className="text-right">
-              <span className="inline-block rounded bg-white/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest">{meta.title}</span>
-              <p className="mt-1 font-mono text-sm font-bold">{doc.docNumber}</p>
-              <p className="text-[11px] text-white/85">Date: {formatDate(doc.docDate)}</p>
-            </div>
-          </div>
+          <HeaderRow
+            light
+            className="px-6 py-4 text-white"
+            style={{ backgroundColor: accent }}
+            metaNode={
+              <>
+                <span className="inline-block rounded bg-white/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest">{meta.title}</span>
+                <p className="mt-1 font-mono text-sm font-bold">{doc.docNumber}</p>
+                <p className="text-[11px] text-white/85">Date: {formatDate(doc.docDate)}</p>
+              </>
+            }
+          />
 
           <div className="p-6 space-y-4">
             {renderSlot('after_header')}
@@ -645,15 +699,18 @@ export default function BillingDocumentPreview({
     return (
       <CanvasShell className="rounded-2xl border border-[#d8cbb8] bg-white overflow-hidden shadow-lg text-xs">
         {renderSlot('above_header')}
-        <div className="flex flex-wrap justify-between gap-4 bg-[#1c1a17] px-6 py-5 text-white">
-          <CompanyBlock light />
-          <div className="text-right">
-            <span className="inline-block rounded-full bg-[#b8864b] px-3 py-0.5 text-[10px] font-bold uppercase tracking-widest text-white">PROJECT QUOTATION</span>
-            <p className="mt-1.5 font-mono text-sm font-bold text-[#e4c192]">{doc.docNumber}</p>
-            <p className="text-[11px] text-white/80">Date: {formatDate(doc.docDate)}</p>
-            <p className="mt-1 inline-block rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-semibold text-[#e4c192]">{doc.validDays || cfg.validityLabel}</p>
-          </div>
-        </div>
+        <HeaderRow
+          light
+          className="bg-[#1c1a17] px-6 py-5 text-white"
+          metaNode={
+            <>
+              <span className="inline-block rounded-full bg-[#b8864b] px-3 py-0.5 text-[10px] font-bold uppercase tracking-widest text-white">PROJECT QUOTATION</span>
+              <p className="mt-1.5 font-mono text-sm font-bold text-[#e4c192]">{doc.docNumber}</p>
+              <p className="text-[11px] text-white/80">Date: {formatDate(doc.docDate)}</p>
+              <p className="mt-1 inline-block rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-semibold text-[#e4c192]">{doc.validDays || cfg.validityLabel}</p>
+            </>
+          }
+        />
 
         <div className="p-6 space-y-4">
           {renderSlot('after_header')}
@@ -718,23 +775,28 @@ export default function BillingDocumentPreview({
     header: (
       <div key="header">
         {renderSlot('above_header')}
-        <div
-          className={`flex flex-wrap justify-between gap-4 pb-4 ${
-            template.layout === 'modern' ? 'rounded-xl p-5 text-white' : template.layout === 'minimal' ? 'border-b border-[#e5dfd5]' : 'border-b-2'
-          }`}
+        <HeaderRow
+          light={template.layout === 'modern'}
+          className={
+            template.layout === 'modern'
+              ? 'rounded-xl p-5 text-white'
+              : template.layout === 'minimal'
+                ? 'border-b border-[#e5dfd5] pb-4'
+                : 'border-b-2 pb-4'
+          }
           style={template.layout === 'modern' ? { backgroundColor: template.accentColor } : { borderColor: template.accentColor }}
-        >
-          <CompanyBlock light={template.layout === 'modern'} />
-          <div className="text-right">
-            <span className="inline-block rounded px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest" style={template.layout === 'modern' ? { backgroundColor: 'rgba(0,0,0,0.2)', color: '#fff' } : { backgroundColor: '#f5ecdf', color: template.accentColor }}>
-              TAX INVOICE
-            </span>
-            <p className="mt-1.5 font-mono text-sm font-bold">{doc.docNumber}</p>
-            <p className={template.layout === 'modern' ? 'text-white/85' : 'text-[#7a7f84]'}>Date: {formatDate(doc.docDate)}</p>
-            <p className="text-[10px]">{doc.copyLabel || cfg.subtitle}</p>
-            {template.showChannel && doc.orderSource && <p className="text-[10px] uppercase">Channel: {doc.orderSource}</p>}
-          </div>
-        </div>
+          metaNode={
+            <>
+              <span className="inline-block rounded px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest" style={template.layout === 'modern' ? { backgroundColor: 'rgba(0,0,0,0.2)', color: '#fff' } : { backgroundColor: '#f5ecdf', color: template.accentColor }}>
+                TAX INVOICE
+              </span>
+              <p className="mt-1.5 font-mono text-sm font-bold whitespace-nowrap">{doc.docNumber}</p>
+              <p className={template.layout === 'modern' ? 'text-white/85 whitespace-nowrap' : 'text-[#7a7f84] whitespace-nowrap'}>Date: {formatDate(doc.docDate)}</p>
+              <p className="text-[10px] leading-snug mt-0.5">{doc.copyLabel || cfg.subtitle}</p>
+              {template.showChannel && doc.orderSource && <p className="text-[10px] uppercase mt-0.5">Channel: {doc.orderSource}</p>}
+            </>
+          }
+        />
         {renderSlot('after_header')}
       </div>
     ),
