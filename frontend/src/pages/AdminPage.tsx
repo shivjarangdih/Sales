@@ -121,6 +121,7 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
   // Forms & modals
   const [prodForm, setProdForm] = useState({ ...EMPTY_PROD_FORM });
   const [editingVendor, setEditingVendor] = useState<Partial<Vendor> | null>(null);
+  const [editingContact, setEditingContact] = useState<Partial<ContactQuery> | null>(null);
   const [editingCreds, setEditingCreds] = useState<{ id: string; name: string; email: string; password: string; role: UserRole; status: User['status']; vendorId: string | null } | null>(null);
   const [approveModal, setApproveModal] = useState<{ quote: VendorQuote; qty: number; sellingPrice: number; adminNote: string } | null>(null);
   const [denyModal, setDenyModal] = useState<{ quote: VendorQuote; adminNote: string } | null>(null);
@@ -520,6 +521,56 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
       if (!demoMode) { await apiRequest(`/api/vendors/${id}`, { method: 'DELETE' }); await loadApiData(); }
       else setLocalVendors((prev) => prev.filter((v) => v.id !== id));
       toast('Vendor removed');
+    } catch (err: any) { toast(err.message, 'error'); }
+  };
+
+  const saveContact = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingContact?.name?.trim() || !editingContact?.email?.trim() || !editingContact?.message?.trim()) {
+      return toast('Name, email, and message are required.', 'error');
+    }
+    const payload = {
+      name: editingContact.name.trim(),
+      email: editingContact.email.trim(),
+      phone: (editingContact.phone || '').trim(),
+      subject: (editingContact.subject || 'General Inquiry').trim(),
+      message: editingContact.message.trim(),
+      status: (editingContact.status || 'NEW') as ContactQuery['status'],
+      adminNote: (editingContact.adminNote || '').trim()
+    };
+    try {
+      if (!demoMode) {
+        if (editingContact.id) {
+          await apiRequest(`/api/contacts/${editingContact.id}`, { method: 'PATCH', body: JSON.stringify(payload) });
+        } else {
+          const created = await apiRequest<ContactQuery>('/api/contacts', {
+            method: 'POST',
+            body: JSON.stringify({
+              name: payload.name, email: payload.email, phone: payload.phone,
+              subject: payload.subject, message: payload.message
+            })
+          });
+          if (payload.status !== 'NEW' || payload.adminNote) {
+            await apiRequest(`/api/contacts/${created.id}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ status: payload.status, adminNote: payload.adminNote })
+            });
+          }
+        }
+        await loadApiData();
+      } else {
+        if (editingContact.id) {
+          setLocalContacts((prev) => prev.map((x) => x.id === editingContact.id ? { ...x, ...payload } : x));
+        } else {
+          setLocalContacts((prev) => [{
+            id: `ct-${Date.now()}`,
+            ...payload,
+            createdAt: new Date().toISOString()
+          }, ...prev]);
+        }
+      }
+      toast(editingContact.id ? 'Contact updated live!' : 'Contact added live!', 'success');
+      setEditingContact(null);
     } catch (err: any) { toast(err.message, 'error'); }
   };
 
@@ -1049,20 +1100,45 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
           {/* CONTACTS / REACH US */}
           {view === 'contacts' && isAdmin && (
             <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-hidden">
-              <div className="flex items-center justify-between border-b border-[#e5dfd5] px-5 py-3.5"><h3 className="text-sm font-bold">Contact / Reach Us Queries</h3><input value={contactSearch} onChange={(e) => setContactSearch(e.target.value)} placeholder="Search inquiries..." className="h-8 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 text-xs" /></div>
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">From</th><th className="p-3">Subject & Message</th><th className="p-3">Status</th><th className="p-3">Action</th></tr></thead>
-                <tbody className="divide-y divide-[#efeae1]">
-                  {filteredContacts.map((c) => (
-                    <tr key={c.id}>
-                      <td className="p-3"><strong>{c.name}</strong><div className="text-[#7a7f84]">{c.email} • {c.phone}</div></td>
-                      <td className="p-3 max-w-md"><strong>{c.subject}</strong><p className="text-[#4e5358]">{c.message}</p></td>
-                      <td className="p-3"><select value={c.status} onChange={async (e) => { const st = e.target.value as ContactQuery['status']; if (!demoMode) await apiRequest(`/api/contacts/${c.id}`, { method: 'PATCH', body: JSON.stringify({ status: st }) }); else setLocalContacts((p) => p.map((x) => x.id === c.id ? { ...x, status: st } : x)); toast('Updated', 'success'); }} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs"><option value="NEW">NEW</option><option value="IN_PROGRESS">IN PROGRESS</option><option value="RESOLVED">RESOLVED</option></select></td>
-                      <td className="p-3"><button onClick={async () => { if (!demoMode) await apiRequest(`/api/contacts/${c.id}`, { method: 'DELETE' }); else setLocalContacts((p) => p.filter((x) => x.id !== c.id)); }} className="rounded border border-red-200 bg-red-50 p-1.5 text-red-700"><Trash2 className="h-3.5 w-3.5" /></button></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5dfd5] px-5 py-3.5">
+                <h3 className="text-sm font-bold">Contact / Reach Us Queries ({filteredContacts.length})</h3>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input value={contactSearch} onChange={(e) => setContactSearch(e.target.value)} placeholder="Search inquiries..." className="h-8 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 text-xs" />
+                  <button
+                    onClick={() => setEditingContact({ name: '', email: '', phone: '', subject: '', message: '', status: 'NEW', adminNote: '' })}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#b8864b] px-3 text-xs font-semibold text-white hover:bg-[#926632] cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Add Contact
+                  </button>
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">From</th><th className="p-3">Subject & Message</th><th className="p-3">Status</th><th className="p-3">Action</th></tr></thead>
+                  <tbody className="divide-y divide-[#efeae1]">
+                    {filteredContacts.map((c) => (
+                      <tr key={c.id}>
+                        <td className="p-3"><strong>{c.name}</strong><div className="text-[#7a7f84]">{c.email}{c.phone ? ` • ${c.phone}` : ''}</div></td>
+                        <td className="p-3 max-w-md">
+                          <strong>{c.subject}</strong>
+                          <p className="text-[#4e5358]">{c.message}</p>
+                          {c.adminNote && <p className="mt-1 rounded bg-[#faf4ea] px-2 py-0.5 text-[11px] font-medium text-[#926632]">Note: {c.adminNote}</p>}
+                        </td>
+                        <td className="p-3"><select value={c.status} onChange={async (e) => { const st = e.target.value as ContactQuery['status']; if (!demoMode) await apiRequest(`/api/contacts/${c.id}`, { method: 'PATCH', body: JSON.stringify({ status: st }) }); else setLocalContacts((p) => p.map((x) => x.id === c.id ? { ...x, status: st } : x)); toast('Updated', 'success'); }} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs"><option value="NEW">NEW</option><option value="IN_PROGRESS">IN PROGRESS</option><option value="RESOLVED">RESOLVED</option></select></td>
+                        <td className="p-3">
+                          <div className="flex items-center gap-1.5">
+                            <button title="Edit contact" onClick={() => setEditingContact(c)} className="inline-flex items-center gap-1 rounded border border-[#e5dfd5] bg-white px-2 py-1.5 text-[#141618] hover:bg-[#faf8f4] cursor-pointer"><Pencil className="h-3.5 w-3.5" /></button>
+                            <button title="Delete contact" onClick={async () => { if (!demoMode) await apiRequest(`/api/contacts/${c.id}`, { method: 'DELETE' }); else setLocalContacts((p) => p.filter((x) => x.id !== c.id)); toast('Contact removed'); }} className="rounded border border-red-200 bg-red-50 p-1.5 text-red-700 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                    {filteredContacts.length === 0 && (
+                      <tr><td colSpan={4} className="p-6 text-center text-[#7a7f84]">No contact queries found.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 
@@ -1278,6 +1354,27 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
             </div>
             <input placeholder="UPI / Bank Reference" value={editingVendor.upiRef || ''} onChange={(e) => setEditingVendor({ ...editingVendor, upiRef: e.target.value })} className="w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
             <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditingVendor(null)} className="rounded-lg border border-[#e5dfd5] px-4 py-2 font-semibold">Cancel</button><button type="submit" className="rounded-lg bg-[#b8864b] px-4 py-2 font-semibold text-white">Save Vendor</button></div>
+          </form>
+        </div>
+      )}
+
+      {editingContact && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-4">
+          <form onSubmit={saveContact} className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl space-y-3 text-xs">
+            <h3 className="font-display text-2xl font-bold">{editingContact.id ? 'Edit Contact Query' : 'Add Contact Query'}</h3>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="block"><span className="font-bold text-[#7a7f84]">Name *</span><input required value={editingContact.name || ''} onChange={(e) => setEditingContact({ ...editingContact, name: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+              <label className="block"><span className="font-bold text-[#7a7f84]">Email *</span><input required type="email" value={editingContact.email || ''} onChange={(e) => setEditingContact({ ...editingContact, email: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+              <label className="block"><span className="font-bold text-[#7a7f84]">Phone</span><input value={editingContact.phone || ''} onChange={(e) => setEditingContact({ ...editingContact, phone: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+              <label className="block"><span className="font-bold text-[#7a7f84]">Status</span><select value={editingContact.status || 'NEW'} onChange={(e) => setEditingContact({ ...editingContact, status: e.target.value as ContactQuery['status'] })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 font-semibold"><option value="NEW">NEW</option><option value="IN_PROGRESS">IN PROGRESS</option><option value="RESOLVED">RESOLVED</option></select></label>
+            </div>
+            <label className="block"><span className="font-bold text-[#7a7f84]">Subject *</span><input required value={editingContact.subject || ''} onChange={(e) => setEditingContact({ ...editingContact, subject: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+            <label className="block"><span className="font-bold text-[#7a7f84]">Message *</span><textarea required rows={3} value={editingContact.message || ''} onChange={(e) => setEditingContact({ ...editingContact, message: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+            <label className="block"><span className="font-bold text-[#7a7f84]">Admin Follow-up Note</span><textarea rows={2} placeholder="Internal note, callback date, quote sent..." value={editingContact.adminNote || ''} onChange={(e) => setEditingContact({ ...editingContact, adminNote: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setEditingContact(null)} className="rounded-lg border border-[#e5dfd5] px-4 py-2 font-semibold cursor-pointer">Cancel</button>
+              <button type="submit" className="rounded-lg bg-[#b8864b] px-4 py-2 font-semibold text-white hover:bg-[#926632] cursor-pointer">{editingContact.id ? 'Save Changes' : 'Add Contact'}</button>
+            </div>
           </form>
         </div>
       )}

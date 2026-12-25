@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import {
   Save, RotateCcw, Upload, Plus, Trash2, Eye, Type, Image as ImageIcon,
-  Palette, Layout, Navigation, MessageSquare, ExternalLink
+  Palette, Layout, Navigation, MessageSquare, ExternalLink, Phone, Mail, MapPin, Check
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { DEMO_PAGE_CONTENT } from '../lib/demoData';
@@ -43,13 +43,19 @@ function readFileAsCompressedDataUrl(file: File): Promise<string> {
   });
 }
 
+function getBtnRadius(radius: PageContent['theme']['buttonRadius']) {
+  if (radius === 'sharp') return 'rounded-md';
+  if (radius === 'rounded') return 'rounded-xl';
+  return 'rounded-full';
+}
+
 export default function PageDesignerEditor() {
   const {
     pageContent, settings, categories, demoMode,
     savePageContent, setLocalSettings, setLocalCategories, toast
   } = useStore();
 
-  const [section, setSection] = useState<SectionKey>('hero');
+  const [section, setSection] = useState<SectionKey>('brand');
   const [draft, setDraft] = useState<PageContent>(pageContent);
   const [brandDraft, setBrandDraft] = useState({
     storeName: settings.storeName,
@@ -76,7 +82,11 @@ export default function PageDesignerEditor() {
           });
         }
       }
-      setLocalSettings((prev) => ({ ...prev, ...brandDraft }));
+      setLocalSettings((prev) => ({
+        ...prev,
+        ...brandDraft,
+        accentColor: draft.theme.accentColor
+      }));
       setLocalCategories(catDrafts);
       toast('Website design published live!', 'success');
     } catch (err: any) {
@@ -98,14 +108,17 @@ export default function PageDesignerEditor() {
     }
   };
 
-  const tabs: Array<{ id: SectionKey; label: string; icon: typeof Type }> = [
-    { id: 'brand', label: 'Brand & Footer', icon: Layout },
-    { id: 'menus', label: 'Header Menus', icon: Navigation },
-    { id: 'hero', label: 'Hero Banner & Image', icon: ImageIcon },
-    { id: 'categories', label: 'Category Cards', icon: Layout },
-    { id: 'sections', label: 'Page Texts & Pillars', icon: MessageSquare },
-    { id: 'theme', label: 'Colors & Fonts', icon: Palette }
+  const tabs: Array<{ id: SectionKey; label: string; previewTitle: string; icon: typeof Type }> = [
+    { id: 'brand', label: 'Brand & Footer', previewTitle: 'Live Header, Announcement & Footer Preview', icon: Layout },
+    { id: 'menus', label: 'Header Menus', previewTitle: 'Live Navigation Bar Preview', icon: Navigation },
+    { id: 'hero', label: 'Hero Banner & Image', previewTitle: 'Live Hero Banner Preview', icon: ImageIcon },
+    { id: 'categories', label: 'Category Cards', previewTitle: 'Live Category Pills & Cards Preview', icon: Layout },
+    { id: 'sections', label: 'Page Texts & Pillars', previewTitle: 'Live Storefront Text, Pillars, Quote & Reviews Preview', icon: MessageSquare },
+    { id: 'theme', label: 'Colors & Fonts', previewTitle: 'Live Theme, Fonts & Components Preview', icon: Palette }
   ];
+
+  const activeTabMeta = tabs.find((t) => t.id === section)!;
+  const rCls = getBtnRadius(draft.theme.buttonRadius);
 
   return (
     <div className="space-y-4">
@@ -113,7 +126,7 @@ export default function PageDesignerEditor() {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e5dfd5] bg-white px-5 py-3.5 shadow-sm">
         <div>
           <h2 className="font-display text-2xl font-bold">Website Designer Studio</h2>
-          <p className="text-xs text-[#7a7f84]">Edit every text block, image, menu link, category card, and color theme live.</p>
+          <p className="text-xs text-[#7a7f84]">Select any tab below — the live preview automatically updates to show the exact affected section.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <a href="/" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-[#e5dfd5] px-3 py-2 text-xs font-semibold hover:bg-[#f2eee7]">
@@ -152,7 +165,7 @@ export default function PageDesignerEditor() {
         ))}
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[1.25fr_0.75fr]">
+      <div className="grid gap-4 xl:grid-cols-[1.15fr_0.85fr]">
         {/* Editor Form */}
         <div className="rounded-xl border border-[#e5dfd5] bg-white p-5 space-y-4 text-xs">
           {section === 'brand' && (
@@ -298,9 +311,10 @@ export default function PageDesignerEditor() {
           {section === 'sections' && (
             <>
               <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block"><span className="font-bold text-[#7a7f84]">Catalog Eyebrow</span><input value={draft.catalogEyebrow} onChange={(e) => setDraft({ ...draft, catalogEyebrow: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
                 <label className="block"><span className="font-bold text-[#7a7f84]">Catalog Title</span><input value={draft.catalogTitle} onChange={(e) => setDraft({ ...draft, catalogTitle: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
-                <label className="block"><span className="font-bold text-[#7a7f84]">Catalog Subtitle</span><input value={draft.catalogSubtitle} onChange={(e) => setDraft({ ...draft, catalogSubtitle: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
               </div>
+              <label className="block"><span className="font-bold text-[#7a7f84]">Catalog Subtitle</span><input value={draft.catalogSubtitle} onChange={(e) => setDraft({ ...draft, catalogSubtitle: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
               <div className="border-t border-[#efeae1] pt-3 space-y-2">
                 <span className="font-bold text-[#7a7f84]">4 Feature Pillar Cards</span>
                 {draft.pillars.map((pl, idx) => (
@@ -316,6 +330,7 @@ export default function PageDesignerEditor() {
               </div>
               <div className="border-t border-[#efeae1] pt-3 space-y-2">
                 <span className="font-bold text-[#7a7f84]">Custom Quote Banner</span>
+                <input value={draft.quoteEyebrow} onChange={(e) => setDraft({ ...draft, quoteEyebrow: e.target.value })} className="w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" placeholder="Eyebrow" />
                 <input value={draft.quoteTitle} onChange={(e) => setDraft({ ...draft, quoteTitle: e.target.value })} className="w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 font-semibold" />
                 <textarea rows={2} value={draft.quoteSubtitle} onChange={(e) => setDraft({ ...draft, quoteSubtitle: e.target.value })} className="w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
                 <input value={draft.quoteButtonText} onChange={(e) => setDraft({ ...draft, quoteButtonText: e.target.value })} className="w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" placeholder="Button label" />
@@ -356,46 +371,245 @@ export default function PageDesignerEditor() {
           )}
         </div>
 
-        {/* Live Mini Preview */}
+        {/* Dynamic Context-Aware Live Preview — changes to match selected tab & affected objects! */}
         <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-hidden shadow-sm self-start sticky top-20">
-          <div className="flex items-center gap-2 border-b border-[#e5dfd5] bg-[#faf8f4] px-4 py-2.5 text-xs font-bold text-[#4e5358]">
-            <Eye className="h-4 w-4" /> Live Hero Preview
+          <div className="flex items-center justify-between gap-2 border-b border-[#e5dfd5] bg-[#faf8f4] px-4 py-2.5">
+            <span className="flex items-center gap-2 text-xs font-bold text-[#4e5358]">
+              <Eye className="h-4 w-4 text-[#b8864b]" /> {activeTabMeta.previewTitle}
+            </span>
+            <span className="rounded-full bg-[#f5ecdf] px-2 py-0.5 text-[10px] font-bold uppercase text-[#926632]">{section}</span>
           </div>
-          <div className="p-3" style={{ background: draft.theme.canvasColor }}>
-            <div className="flex items-center justify-between rounded-lg bg-white/90 px-3 py-2 mb-2 border border-[#e5dfd5]">
-              <div className="flex items-center gap-1.5">
-                {draft.brandLogoUrl ? (
-                  <img src={draft.brandLogoUrl} alt="logo" className="h-6 w-6 rounded object-cover" />
-                ) : (
-                  <span className="grid h-6 w-6 place-items-center rounded text-xs font-bold text-[#e4c192]" style={{ background: draft.theme.inkColor }}>{draft.brandLogoLetter || 'A'}</span>
+
+          <div className="p-4 space-y-3" style={{ background: draft.theme.canvasColor, color: draft.theme.inkColor }}>
+            {/* 1. BRAND & FOOTER PREVIEW */}
+            {section === 'brand' && (
+              <div className="space-y-3">
+                {/* Announcement */}
+                <div className={`rounded-lg px-3 py-2 text-center text-[11px] text-[#f4efe6] transition ${brandDraft.showAnnouncement ? 'opacity-100' : 'opacity-40 line-through'}`} style={{ background: draft.theme.inkColor }}>
+                  {brandDraft.announcement || 'Announcement bar empty'}
+                  {!brandDraft.showAnnouncement && <span className="ml-2 rounded bg-white/20 px-1.5 py-0.5 text-[9px] not-italic no-underline">HIDDEN</span>}
+                </div>
+
+                {/* Header Brand */}
+                <div className="flex items-center justify-between rounded-xl border border-[#e5dfd5] bg-white px-4 py-3 shadow-xs">
+                  <div className="flex items-center gap-2.5">
+                    {draft.brandLogoUrl ? (
+                      <img src={draft.brandLogoUrl} alt="logo" className="h-9 w-9 rounded-lg object-cover border border-[#e5dfd5]" />
+                    ) : (
+                      <div className="grid h-9 w-9 place-items-center rounded-lg text-base font-bold text-[#e4c192]" style={{ background: draft.theme.inkColor, fontFamily: draft.theme.displayFont }}>
+                        {draft.brandLogoLetter || 'A'}
+                      </div>
+                    )}
+                    <div className="leading-tight">
+                      <p className="text-lg font-bold" style={{ fontFamily: draft.theme.displayFont }}>{brandDraft.storeName || 'Store Name'}</p>
+                      <p className="text-[9px] uppercase tracking-widest text-[#7a7f84]">{draft.brandSubtext}</p>
+                    </div>
+                  </div>
+                  <div className="flex gap-1.5">
+                    <span className={`${rCls} border border-[#e5dfd5] px-2.5 py-1 text-[10px] font-semibold`}>Login</span>
+                    <span className={`${rCls} px-2.5 py-1 text-[10px] font-semibold text-white`} style={{ background: draft.theme.accentColor }}>Sign Up</span>
+                  </div>
+                </div>
+
+                {/* Contact Card */}
+                <div className="rounded-xl border border-[#e5dfd5] bg-white p-3.5 text-xs space-y-1.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider" style={{ color: draft.theme.accentColor }}>Contact Details Shown on Storefront</p>
+                  <p className="flex items-center gap-2"><Phone className="h-3.5 w-3.5" style={{ color: draft.theme.accentColor }} /> {brandDraft.contactPhone || '—'}</p>
+                  <p className="flex items-center gap-2"><Mail className="h-3.5 w-3.5" style={{ color: draft.theme.accentColor }} /> {brandDraft.contactEmail || '—'}</p>
+                  <p className="flex items-center gap-2"><MapPin className="h-3.5 w-3.5" style={{ color: draft.theme.accentColor }} /> {brandDraft.address || '—'}</p>
+                </div>
+
+                {/* Footer */}
+                <div className="rounded-xl bg-[#111315] p-4 text-[#ded8ce] text-xs space-y-1.5">
+                  <p className="text-lg font-bold text-white" style={{ fontFamily: draft.theme.displayFont }}>{brandDraft.storeName}</p>
+                  <p className="text-[11px] text-[#ded8ce]/75">{brandDraft.address} • {brandDraft.contactEmail} • {brandDraft.contactPhone}</p>
+                  <p className="border-t border-white/10 pt-2 text-[10px] text-[#ded8ce]/60">{brandDraft.footerNote}</p>
+                </div>
+              </div>
+            )}
+
+            {/* 2. HEADER MENUS PREVIEW */}
+            {section === 'menus' && (
+              <div className="space-y-3">
+                <p className="text-[11px] text-[#4e5358]">Full simulated storefront header updating as you rename, reorder, hide, or add links:</p>
+                <div className="rounded-xl border border-[#e5dfd5] bg-white p-3.5 shadow-xs space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="grid h-8 w-8 place-items-center rounded-lg text-sm font-bold text-[#e4c192]" style={{ background: draft.theme.inkColor, fontFamily: draft.theme.displayFont }}>{draft.brandLogoLetter || 'A'}</span>
+                      <span className="text-base font-bold" style={{ fontFamily: draft.theme.displayFont }}>{brandDraft.storeName}</span>
+                    </div>
+                    <nav className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-[#4e5358]">
+                      {draft.navItems.filter((n) => n.visible).map((n, i) => (
+                        <span key={i} className="rounded-md bg-[#faf8f4] border border-[#e5dfd5] px-2 py-1 hover:border-[#b8864b]" title={n.href}>
+                          {n.label || '(Untitled)'}
+                        </span>
+                      ))}
+                      {draft.navItems.filter((n) => n.visible).length === 0 && (
+                        <span className="text-red-600 italic">No visible links</span>
+                      )}
+                    </nav>
+                  </div>
+                  <div className="border-t border-[#efeae1] pt-2.5 flex flex-wrap gap-1.5 text-[10px]">
+                    <span className="font-bold text-[#7a7f84]">Target Links:</span>
+                    {draft.navItems.filter((n) => n.visible).map((n, i) => (
+                      <code key={i} className="rounded bg-[#f5ecdf] px-1.5 py-0.5 text-[#926632]">{n.label} → {n.href}</code>
+                    ))}
+                  </div>
+                </div>
+                {draft.navItems.some((n) => !n.visible) && (
+                  <div className="rounded-xl border border-dashed border-[#e5dfd5] bg-white/70 p-3 text-xs">
+                    <p className="text-[10px] font-bold uppercase text-[#7a7f84] mb-1.5">Hidden Links (not shown on site)</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {draft.navItems.filter((n) => !n.visible).map((n, i) => (
+                        <span key={i} className="rounded-full bg-stone-200 px-2.5 py-0.5 text-[11px] text-stone-600 line-through">{n.label}</span>
+                      ))}
+                    </div>
+                  </div>
                 )}
-                <span className="text-xs font-bold" style={{ color: draft.theme.inkColor }}>{brandDraft.storeName}</span>
               </div>
-              <div className="flex gap-1.5 text-[9px] text-[#7a7f84]">
-                {draft.navItems.filter((n) => n.visible).slice(0, 3).map((n) => <span key={n.label}>{n.label}</span>)}
-              </div>
-            </div>
-            <div className="relative overflow-hidden rounded-xl min-h-[230px] flex items-end p-4 text-white" style={{ background: draft.theme.inkColor }}>
-              <img src={draft.heroImage} alt="preview" className="absolute inset-0 h-full w-full object-cover opacity-70" />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent" />
-              <div className="relative z-10">
-                <p className="text-[9px] uppercase tracking-widest text-[#e4c192]">{draft.heroEyebrow}</p>
-                <h4 className="mt-1 text-2xl font-bold leading-tight" style={{ fontFamily: draft.theme.displayFont }}>{draft.heroTitle}</h4>
-                <p className="mt-1 text-[10px] text-white/80 line-clamp-2">{draft.heroSubtitle}</p>
-                <div className="mt-3 flex gap-2">
-                  <span className={`px-3 py-1 text-[10px] font-bold text-white ${draft.theme.buttonRadius === 'sharp' ? 'rounded' : draft.theme.buttonRadius === 'rounded' ? 'rounded-lg' : 'rounded-full'}`} style={{ background: draft.theme.accentColor }}>{draft.heroPrimaryCta}</span>
-                  <span className={`border border-white/40 px-3 py-1 text-[10px] font-semibold ${draft.theme.buttonRadius === 'sharp' ? 'rounded' : draft.theme.buttonRadius === 'rounded' ? 'rounded-lg' : 'rounded-full'}`}>{draft.heroSecondaryCta}</span>
+            )}
+
+            {/* 3. HERO BANNER PREVIEW */}
+            {section === 'hero' && (
+              <div className="space-y-3">
+                <div className="relative overflow-hidden rounded-xl min-h-[260px] flex items-end p-5 text-white" style={{ background: draft.theme.inkColor }}>
+                  <img src={draft.heroImage || '/assets/hero-container.jpg'} alt="hero preview" className="absolute inset-0 h-full w-full object-cover opacity-70" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent" />
+                  <div className="relative z-10 w-full space-y-2">
+                    <p className="text-[10px] uppercase tracking-widest text-[#e4c192]">{draft.heroEyebrow}</p>
+                    <h4 className="text-3xl font-bold leading-tight" style={{ fontFamily: draft.theme.displayFont }}>{draft.heroTitle}</h4>
+                    <p className="text-xs text-white/85">{draft.heroSubtitle}</p>
+                    <div className="pt-1 flex flex-wrap gap-2">
+                      <span className={`${rCls} px-3.5 py-1.5 text-[11px] font-bold text-white`} style={{ background: draft.theme.accentColor }}>{draft.heroPrimaryCta}</span>
+                      <span className={`${rCls} border border-white/40 bg-white/10 px-3.5 py-1.5 text-[11px] font-semibold`}>{draft.heroSecondaryCta}</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {draft.heroStats.map((st, idx) => (
+                    <div key={idx} className="rounded-lg border border-[#e5dfd5] bg-white p-2.5 text-center">
+                      <strong className="block text-base" style={{ fontFamily: draft.theme.displayFont, color: draft.theme.accentColor }}>{st.value}</strong>
+                      <span className="text-[10px] text-[#7a7f84]">{st.label}</span>
+                    </div>
+                  ))}
                 </div>
               </div>
-            </div>
-            <div className="mt-2.5 grid grid-cols-2 gap-1.5">
-              {catDrafts.slice(0, 2).map((c) => (
-                <div key={c.id} className="relative h-16 overflow-hidden rounded-lg">
-                  <img src={c.image} alt={c.name} className="h-full w-full object-cover" />
-                  <div className="absolute inset-0 bg-black/45 flex items-end p-2 text-[10px] font-bold text-white">{c.name}</div>
+            )}
+
+            {/* 4. CATEGORY CARDS & FILTER PILLS PREVIEW */}
+            {section === 'categories' && (
+              <div className="space-y-3">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-widest" style={{ color: draft.theme.accentColor }}>{draft.categoriesEyebrow}</p>
+                  <h4 className="text-2xl font-bold" style={{ fontFamily: draft.theme.displayFont }}>{draft.categoriesTitle}</h4>
                 </div>
-              ))}
-            </div>
+                <div className="flex flex-wrap gap-1.5 rounded-xl border border-[#e5dfd5] bg-white p-2">
+                  <span className={`${rCls} px-3 py-1 text-[10px] font-semibold text-white`} style={{ background: draft.theme.inkColor }}>All Spaces</span>
+                  {catDrafts.map((c) => (
+                    <span key={c.id} className={`${rCls} bg-[#f2eee7] px-3 py-1 text-[10px] font-semibold text-[#4e5358]`}>{c.name}</span>
+                  ))}
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {catDrafts.map((c) => (
+                    <div key={c.id} className="relative h-28 overflow-hidden rounded-xl border border-[#e5dfd5]">
+                      <img src={c.image} alt={c.name} className="h-full w-full object-cover" />
+                      <div className="absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-black/80 via-black/25 to-transparent p-2.5 text-white">
+                        <strong className="text-sm leading-tight" style={{ fontFamily: draft.theme.displayFont }}>{c.name}</strong>
+                        <span className="text-[9px] text-white/80 line-clamp-1">{c.description}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* 5. PAGE TEXTS & PILLARS PREVIEW */}
+            {section === 'sections' && (
+              <div className="space-y-3">
+                {/* Catalog Header */}
+                <div className="rounded-xl border border-[#e5dfd5] bg-[#f2eee7] p-3.5">
+                  <p className="text-[9px] font-bold uppercase tracking-widest" style={{ color: draft.theme.accentColor }}>{draft.catalogEyebrow}</p>
+                  <h4 className="text-2xl font-bold leading-tight" style={{ fontFamily: draft.theme.displayFont }}>{draft.catalogTitle}</h4>
+                  <p className="text-[11px] text-[#4e5358] mt-0.5">{draft.catalogSubtitle}</p>
+                </div>
+
+                {/* 4 Pillars */}
+                <div className="grid grid-cols-2 gap-2">
+                  {draft.pillars.map((pl, idx) => (
+                    <div key={idx} className="rounded-lg border border-[#e5dfd5] bg-white p-2.5">
+                      <p className="text-[11px] font-bold">{pl.title}</p>
+                      <p className="text-[10px] text-[#7a7f84] mt-0.5 line-clamp-2">{pl.desc}</p>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Quote Banner */}
+                <div className="rounded-xl p-4 text-[#f4efe6]" style={{ background: draft.theme.inkColor }}>
+                  <p className="text-[9px] uppercase tracking-widest text-[#e4c192]">{draft.quoteEyebrow}</p>
+                  <h4 className="text-xl font-semibold text-white leading-tight mt-0.5" style={{ fontFamily: draft.theme.displayFont }}>{draft.quoteTitle}</h4>
+                  <p className="text-[10px] text-white/75 mt-1">{draft.quoteSubtitle}</p>
+                  <ul className="mt-2 space-y-1 text-[10px] text-white/85">
+                    {(draft.quoteBullets || []).slice(0, 3).map((b, i) => (
+                      <li key={i} className="flex items-center gap-1.5"><Check className="h-3 w-3 text-[#e4c192]" /> {b}</li>
+                    ))}
+                  </ul>
+                  <span className={`mt-3 inline-block ${rCls} px-3 py-1 text-[10px] font-bold text-white`} style={{ background: draft.theme.accentColor }}>{draft.quoteButtonText}</span>
+                </div>
+
+                {/* Reviews Heading */}
+                <div className="rounded-xl border border-[#e5dfd5] bg-white p-3">
+                  <p className="text-[9px] font-bold uppercase tracking-widest" style={{ color: draft.theme.accentColor }}>{draft.reviewsEyebrow}</p>
+                  <h4 className="text-xl font-bold" style={{ fontFamily: draft.theme.displayFont }}>{draft.reviewsTitle}</h4>
+                </div>
+              </div>
+            )}
+
+            {/* 6. COLORS, FONTS & BUTTON STYLE PREVIEW */}
+            {section === 'theme' && (
+              <div className="space-y-3">
+                {/* Color Swatches */}
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { label: 'Accent', hex: draft.theme.accentColor },
+                    { label: 'Canvas', hex: draft.theme.canvasColor },
+                    { label: 'Ink / Dark', hex: draft.theme.inkColor }
+                  ].map((sw) => (
+                    <div key={sw.label} className="rounded-lg border border-[#e5dfd5] bg-white p-2 text-center">
+                      <div className="h-8 w-full rounded border border-black/10" style={{ background: sw.hex }} />
+                      <p className="mt-1 text-[10px] font-bold">{sw.label}</p>
+                      <code className="text-[9px] text-[#7a7f84]">{sw.hex}</code>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Typography & Buttons */}
+                <div className="rounded-xl border border-[#e5dfd5] bg-white p-4 space-y-2.5">
+                  <p className="text-[9px] uppercase tracking-widest font-bold" style={{ color: draft.theme.accentColor }}>Typography: {draft.theme.displayFont}</p>
+                  <h4 className="text-3xl font-bold leading-tight" style={{ fontFamily: draft.theme.displayFont, color: draft.theme.inkColor }}>Architectural Elegance</h4>
+                  <p className="text-xs text-[#4e5358]">Body text uses clean sans-serif paired with your selected display heading font and button corner radius ({draft.theme.buttonRadius}).</p>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <span className={`${rCls} px-3.5 py-1.5 text-[11px] font-semibold text-white`} style={{ background: draft.theme.accentColor }}>Accent CTA</span>
+                    <span className={`${rCls} px-3.5 py-1.5 text-[11px] font-semibold text-white`} style={{ background: draft.theme.inkColor }}>Primary Dark</span>
+                    <span className={`${rCls} border px-3.5 py-1.5 text-[11px] font-semibold`} style={{ borderColor: draft.theme.inkColor, color: draft.theme.inkColor }}>Outline</span>
+                  </div>
+                </div>
+
+                {/* Sample Product Card */}
+                <div className="overflow-hidden rounded-xl border border-[#e5dfd5] bg-white">
+                  <div className="relative h-28">
+                    <img src="/assets/home-container.jpg" alt="sample" className="h-full w-full object-cover" />
+                    <span className={`${rCls} absolute left-2 top-2 px-2 py-0.5 text-[9px] font-bold text-white`} style={{ background: draft.theme.accentColor }}>Featured</span>
+                  </div>
+                  <div className="p-3 flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-base font-bold leading-tight" style={{ fontFamily: draft.theme.displayFont, color: draft.theme.inkColor }}>Veranda Sage Studio</p>
+                      <p className="text-xs font-bold">₹3,25,000</p>
+                    </div>
+                    <span className={`${rCls} px-3 py-1.5 text-[10px] font-semibold text-white`} style={{ background: draft.theme.inkColor }}>Add to Cart</span>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>

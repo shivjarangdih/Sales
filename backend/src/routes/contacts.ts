@@ -27,13 +27,18 @@ contactsRouter.get('/', requireAuth, requireRole('ADMIN'), async (_req, res) => 
 
 contactsRouter.patch('/:id', requireAuth, requireRole('ADMIN'), async (req, res) => {
   const schema = z.object({
+    name: z.string().min(2).max(120).optional(),
+    email: z.string().email().optional(),
+    phone: z.string().max(40).optional(),
+    subject: z.string().min(1).max(160).optional(),
+    message: z.string().min(1).max(2000).optional(),
     status: z.enum(['NEW', 'IN_PROGRESS', 'RESOLVED']).optional(),
     adminNote: z.string().max(1000).optional()
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: 'Invalid update.' }); return; }
   const updated = await prisma.contactQuery.update({ where: { id: String(req.params.id) }, data: parsed.data });
-  await logAudit({ userId: req.user!.id, actor: req.user!.name, action: `Marked contact query ${updated.id} as ${updated.status}`, category: 'contacts' });
+  await logAudit({ userId: req.user!.id, actor: req.user!.name, action: `Updated contact query ${updated.id} (${updated.status})`, category: 'contacts' });
   res.json(updated);
 });
 
