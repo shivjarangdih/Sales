@@ -5,7 +5,7 @@ import {
   Building2, Users, Settings, LogOut, Plus, Trash2, Pencil, Printer,
   Download, ExternalLink, Palette, Mail, FileCheck2, Search, KeyRound,
   CheckCircle2, XCircle, Send, Upload, RefreshCw, ChevronDown, ChevronRight,
-  Menu, X, ShieldCheck, Wallet, History, UserPlus, ShoppingBag, FileText, Copy
+  Menu, X, ShieldCheck, Wallet, History, UserPlus, ShoppingBag, FileText, Copy, Truck, MapPin
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { apiRequest } from '../lib/api';
@@ -15,8 +15,9 @@ import {
 } from '../lib/permissions';
 import { ALL_DOC_TYPES, DOC_TYPE_META, generateDocNumber, orderToBillingDoc, vendorToBillingDoc } from '../lib/invoiceDefaults';
 import { getEmailTemplate, renderEmailTemplate } from '../lib/emailDefaults';
+import { getLatestTrackingEvent, getOrderStatusMeta, isActiveOrder, isCompletedOrder, ORDER_STATUSES } from '../lib/orderStatus';
 import type {
-  AuditLog, BillingDocument, ContactQuery, Coupon, Order, OrderSource, PermissionKey, Product, Review, RolePermissionsMap, User, UserRole, Vendor, VendorQuote
+  AuditLog, BillingDocument, ContactQuery, Coupon, Order, OrderSource, OrderTrackingEvent, PermissionKey, Product, Review, RolePermissionsMap, User, UserRole, Vendor, VendorQuote
 } from '../types';
 import PageDesignerEditor from '../components/PageDesignerEditor';
 import OfflineOrderModal from '../components/OfflineOrderModal';
@@ -24,13 +25,14 @@ import RoleRightsPanel from '../components/RoleRightsPanel';
 import InvoiceDesignerPanel from '../components/InvoiceDesignerPanel';
 import DocumentModal from '../components/DocumentModal';
 import EmailSettingsPanel from '../components/EmailSettingsPanel';
+import OrderTrackingModal from '../components/OrderTrackingModal';
 
 type ViewId =
   | 'dashboard'
   | 'products-list' | 'product-post' | 'inventory' | 'pricing' | 'discounts'
   | 'vendors-list' | 'vendor-items' | 'vendor-quotes' | 'vendor-quote-new'
   | 'staff-list' | 'user-roles' | 'customers-list'
-  | 'orders' | 'documents' | 'invoice-designer' | 'contacts' | 'payouts'
+  | 'orders' | 'order-tracking' | 'documents' | 'invoice-designer' | 'contacts' | 'payouts'
   | 'designer' | 'categories' | 'reviews'
   | 'settings' | 'email-settings' | 'audit-logs' | 'my-profile';
 
@@ -136,6 +138,9 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
   const [contactSearch, setContactSearch] = useState('');
   const [orderSearch, setOrderSearch] = useState('');
   const [orderSourceFilter, setOrderSourceFilter] = useState('all');
+  const [trackSearch, setTrackSearch] = useState('');
+  const [trackStatusFilter, setTrackStatusFilter] = useState<'all' | 'active' | 'completed' | 'cancelled'>('all');
+  const [trackingOrder, setTrackingOrder] = useState<Order | null>(null);
   const [docSearch, setDocSearch] = useState('');
   const [docTypeFilter, setDocTypeFilter] = useState('all');
   const [logSearch, setLogSearch] = useState('');
@@ -315,6 +320,7 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
       id: 'orders', label: 'Orders & Inquiries', icon: ClipboardList,
       children: [
         ...(can('orders.view') || can('orders.create') ? [{ id: 'orders' as ViewId, label: 'Orders & Invoices' }] : []),
+        ...(can('orders.view') || can('orders.manage') ? [{ id: 'order-tracking' as ViewId, label: 'Order Tracking', badge: activeOrders.filter((o) => isActiveOrder(o.status)).length || undefined }] : []),
         ...(can('orders.view') || can('orders.create') ? [{ id: 'documents' as ViewId, label: 'Documents & E-Way Bills', badge: billingDocs.length || undefined }] : []),
         ...(can('settings.manage') || can('orders.manage') ? [{ id: 'invoice-designer' as ViewId, label: 'Invoice Designer' }] : []),
         ...(can('contacts.manage') ? [{ id: 'contacts' as ViewId, label: 'Contact / Reach Us', badge: openContacts.length }] : [])
@@ -357,7 +363,7 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
     {
       id: 'vorders', label: 'Orders & Payouts', icon: Wallet,
       children: [
-        ...(can('orders.view') ? [{ id: 'orders' as ViewId, label: 'My Orders' }] : []),
+        ...(can('orders.view') ? [{ id: 'orders' as ViewId, label: 'My Orders' }, { id: 'order-tracking' as ViewId, label: 'Order Tracking' }] : []),
         ...(can('payouts.view') ? [{ id: 'payouts' as ViewId, label: 'Payout Summary' }] : [])
       ]
     },
@@ -947,6 +953,15 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
           paymentStatus: payload.paymentStatus,
           status: payload.status,
           notes: payload.notes,
+          trackingLocation: payload.orderSource.replace(/_/g, ' '),
+          trackingEvents: [{
+            id: `trk-${Date.now()}`,
+            status: payload.status,
+            location: payload.orderSource.replace(/_/g, ' '),
+            note: `Order created (${payload.orderSource.replace(/_/g, ' ')}).`,
+            timestamp: new Date().toISOString(),
+            updatedBy: user.name
+          }],
           createdAt: new Date().toISOString(),
           items: payload.items.map((i) => ({
             productId: i.productId, name: i.name, color: i.color, addons: [], unitPrice: i.unitPrice, qty: i.qty
@@ -1701,9 +1716,47 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
                           <td className="p-3"><strong>{o.customerName}</strong><div className="text-[#7a7f84]">{o.customerPhone || o.customerEmail}</div>{o.customerGstin && <div className="font-mono text-[10px] text-[#926632]">GST: {o.customerGstin}</div>}</td>
                           <td className="p-3 font-bold">{formatMoney(o.total, settings.currency)}</td>
                           <td className="p-3"><select disabled={!can('orders.manage')} value={o.paymentStatus} onChange={async (e) => { const v = e.target.value as Order['paymentStatus']; if (!demoMode) await apiRequest(`/api/orders/${o.id}`, { method: 'PATCH', body: JSON.stringify({ paymentStatus: v }) }); else setLocalOrders((p) => p.map((x) => x.id === o.id ? { ...x, paymentStatus: v } : x)); logActivity(`Changed payment status of ${o.orderNumber} to ${v}`, 'orders'); const re = renderEmailTemplate(getEmailTemplate(emailSettings, 'paymentStatusChanged'), { customer_name: o.customerName, order_number: o.orderNumber, payment_status: v, amount: formatMoney(o.total, settings.currency), company_name: settings.storeName, signature: emailSettings.signature }); sendStatusEmail({ toEmail: o.customerEmail, subject: re.subject, body: re.body, event: 'payment_status', triggerKey: 'paymentStatusChanged' }); toast('Updated & emailed', 'success'); }} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs disabled:opacity-60">{['PENDING', 'PARTIAL', 'PAID', 'REFUNDED'].map((s) => <option key={s}>{s}</option>)}</select></td>
-                          <td className="p-3"><select disabled={!can('orders.manage')} value={o.status} onChange={async (e) => { const v = e.target.value as Order['status']; if (!demoMode) await apiRequest(`/api/orders/${o.id}`, { method: 'PATCH', body: JSON.stringify({ status: v }) }); else setLocalOrders((p) => p.map((x) => x.id === o.id ? { ...x, status: v } : x)); logActivity(`Changed status of ${o.orderNumber} to ${v}`, 'orders'); const re = renderEmailTemplate(getEmailTemplate(emailSettings, 'orderStatusChanged'), { customer_name: o.customerName, order_number: o.orderNumber, status: v, company_name: settings.storeName, signature: emailSettings.signature }); sendStatusEmail({ toEmail: o.customerEmail, subject: re.subject, body: re.body, event: 'order_status', triggerKey: 'orderStatusChanged' }); toast('Updated & emailed', 'success'); }} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs disabled:opacity-60">{['PENDING', 'CONFIRMED', 'MANUFACTURING', 'SHIPPED', 'DELIVERED', 'CANCELLED'].map((s) => <option key={s}>{s}</option>)}</select></td>
+                          <td className="p-3">
+                            <select
+                              disabled={!can('orders.manage')}
+                              value={o.status}
+                              onChange={async (e) => {
+                                const v = e.target.value as Order['status'];
+                                const nextEvents: OrderTrackingEvent[] = [{
+                                  id: `trk-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+                                  status: v,
+                                  location: o.trackingLocation || 'Operations Desk',
+                                  note: `Order status updated to ${getOrderStatusMeta(v).label}.`,
+                                  timestamp: new Date().toISOString(),
+                                  updatedBy: user.name
+                                }, ...(o.trackingEvents || [])];
+                                if (!demoMode) await apiRequest(`/api/orders/${o.id}`, { method: 'PATCH', body: JSON.stringify({ status: v, trackingEvents: nextEvents }) });
+                                else setLocalOrders((p) => p.map((x) => x.id === o.id ? { ...x, status: v, trackingEvents: nextEvents } : x));
+                                logActivity(`Changed status of ${o.orderNumber} to ${getOrderStatusMeta(v).label}`, 'orders');
+                                const re = renderEmailTemplate(getEmailTemplate(emailSettings, 'orderStatusChanged'), { customer_name: o.customerName, order_number: o.orderNumber, status: getOrderStatusMeta(v).label, company_name: settings.storeName, signature: emailSettings.signature });
+                                sendStatusEmail({ toEmail: o.customerEmail, subject: re.subject, body: re.body, event: 'order_status', triggerKey: 'orderStatusChanged' });
+                                toast(`Status updated to ${getOrderStatusMeta(v).label} & synced live`, 'success');
+                              }}
+                              className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs font-semibold disabled:opacity-60"
+                            >
+                              {ORDER_STATUSES.map((s) => <option key={s} value={s}>{getOrderStatusMeta(s).label}</option>)}
+                            </select>
+                            {(o.trackingNumber || o.courierName) && (
+                              <div className="mt-1 flex items-center gap-1 text-[10px] text-[#7a7f84]">
+                                <Truck className="h-3 w-3 text-[#926632]" />
+                                <span className="font-mono font-semibold text-[#4e5358]">{o.trackingNumber || o.courierName}</span>
+                              </div>
+                            )}
+                          </td>
                           <td className="p-3">
                             <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                title="Manage Tracking Status, Courier & Timeline"
+                                onClick={() => setTrackingOrder(o)}
+                                className="inline-flex items-center gap-1 rounded border border-[#e2d1b6] bg-[#faf4ea] px-2.5 py-1 font-semibold text-[#926632] hover:bg-[#f2e5cf] cursor-pointer"
+                              >
+                                <Truck className="h-3.5 w-3.5" /> Track
+                              </button>
                               <button title="Invoice / E-Way Bill (auto-fills Customer GSTIN & Address)" onClick={() => { const cust = activeUsers.find((u) => u.id === o.userId || u.email.toLowerCase() === o.customerEmail.toLowerCase()); setActiveDoc(orderToBillingDoc(o, 'TAX_INVOICE', settings.taxRate || 18, cust, invoiceTemplate.stateCode || '06')); }} className="inline-flex items-center gap-1 rounded border border-[#e5dfd5] bg-white px-2.5 py-1 font-semibold hover:bg-[#faf8f4] cursor-pointer"><Printer className="h-3.5 w-3.5" /> Invoice / E-Way</button>
                               {can('orders.manage') && (
                                 <button title="Edit order" onClick={() => { setEditingOrder(o); setShowOfflineOrder(true); }} className="rounded border border-[#e5dfd5] bg-white p-1.5 hover:bg-[#faf8f4] cursor-pointer"><Pencil className="h-3.5 w-3.5" /></button>
@@ -1729,6 +1782,137 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
                           </td>
                         </tr>
                       ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* ORDER TRACKING MANAGEMENT */}
+          {view === 'order-tracking' && (() => {
+            const visibleTrackOrders = activeOrders.filter((o) => {
+              const matchStatus =
+                trackStatusFilter === 'all' ||
+                (trackStatusFilter === 'active' && isActiveOrder(o.status)) ||
+                (trackStatusFilter === 'completed' && isCompletedOrder(o.status)) ||
+                (trackStatusFilter === 'cancelled' && o.status === 'CANCELLED');
+              const q = trackSearch.trim().toLowerCase();
+              const matchSearch =
+                !q ||
+                `${o.orderNumber} ${o.customerName} ${o.customerPhone} ${o.trackingNumber || ''} ${o.courierName || ''} ${o.trackingLocation || ''}`.toLowerCase().includes(q);
+              return matchStatus && matchSearch;
+            });
+            const activeCount = activeOrders.filter((o) => isActiveOrder(o.status)).length;
+            const completedCount = activeOrders.filter((o) => isCompletedOrder(o.status)).length;
+            const cancelledCount = activeOrders.filter((o) => o.status === 'CANCELLED').length;
+            return (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e5dfd5] bg-white px-5 py-3.5">
+                  <div>
+                    <h3 className="flex items-center gap-1.5 text-sm font-bold">
+                      <Truck className="h-4 w-4 text-[#926632]" /> Order Tracking & Dispatch Control ({visibleTrackOrders.length})
+                    </h3>
+                    <p className="text-[11px] text-[#7a7f84]">
+                      Add courier names, tracking/AWB numbers, live hub locations, ETA, and timeline milestones. Updates sync immediately to customer Track Order & My Orders pages.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      value={trackSearch}
+                      onChange={(e) => setTrackSearch(e.target.value)}
+                      placeholder="Search order #, AWB, courier..."
+                      className="h-8 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 text-xs"
+                    />
+                    <div className="flex rounded-lg border border-[#e5dfd5] bg-[#faf8f4] p-0.5 text-[11px] font-semibold">
+                      {[
+                        { id: 'all', label: `All (${activeOrders.length})` },
+                        { id: 'active', label: `Active (${activeCount})` },
+                        { id: 'completed', label: `Delivered (${completedCount})` },
+                        { id: 'cancelled', label: `Cancelled (${cancelledCount})` }
+                      ].map((tab) => (
+                        <button
+                          key={tab.id}
+                          onClick={() => setTrackStatusFilter(tab.id as any)}
+                          className={`rounded-md px-2.5 py-1 cursor-pointer ${trackStatusFilter === tab.id ? 'bg-[#141618] text-white' : 'text-[#4e5358] hover:text-[#141618]'}`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]">
+                      <tr>
+                        <th className="p-3">Order & Customer</th>
+                        <th className="p-3">Status</th>
+                        <th className="p-3">Courier & AWB / Tracking #</th>
+                        <th className="p-3">Current Location / ETA</th>
+                        <th className="p-3">Latest Milestone</th>
+                        <th className="p-3">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#efeae1]">
+                      {visibleTrackOrders.map((o) => {
+                        const meta = getOrderStatusMeta(o.status);
+                        const latest = getLatestTrackingEvent(o);
+                        return (
+                          <tr key={o.id}>
+                            <td className="p-3">
+                              <strong className="font-mono">{o.orderNumber}</strong>
+                              <div className="font-medium text-[#4e5358]">{o.customerName}</div>
+                              <div className="text-[10px] text-[#7a7f84]">{formatDate(o.createdAt)} • {o.items.length} item(s)</div>
+                            </td>
+                            <td className="p-3">
+                              <span className={`inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${meta.badgeCls}`}>
+                                {meta.label}
+                              </span>
+                            </td>
+                            <td className="p-3">
+                              {o.courierName || o.trackingNumber ? (
+                                <div>
+                                  <div className="font-semibold">{o.courierName || 'Assigned Carrier'}</div>
+                                  {o.trackingNumber && <div className="font-mono text-[11px] text-[#926632]">{o.trackingNumber}</div>}
+                                </div>
+                              ) : (
+                                <span className="text-[#7a7f84] italic">Not added yet</span>
+                              )}
+                            </td>
+                            <td className="p-3">
+                              {o.trackingLocation ? (
+                                <div className="flex items-center gap-1 font-medium text-[#141618]"><MapPin className="h-3 w-3 text-[#926632]" /> {o.trackingLocation}</div>
+                              ) : (
+                                <span className="text-[#7a7f84]">—</span>
+                              )}
+                              {o.estimatedDelivery && <div className="text-[10px] text-[#7a7f84]">ETA: {formatDate(o.estimatedDelivery)}</div>}
+                            </td>
+                            <td className="p-3 max-w-xs">
+                              {latest ? (
+                                <div>
+                                  <p className="text-[#4e5358] line-clamp-2">{latest.note}</p>
+                                  <p className="text-[10px] text-[#7a7f84]">{formatDateTime(latest.timestamp)}</p>
+                                </div>
+                              ) : (
+                                <span className="text-[#7a7f84]">No checkpoints yet</span>
+                              )}
+                            </td>
+                            <td className="p-3">
+                              <button
+                                onClick={() => setTrackingOrder(o)}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-[#141618] px-3 py-1.5 font-semibold text-white hover:bg-[#926632] cursor-pointer"
+                              >
+                                <Truck className="h-3.5 w-3.5" /> Manage Tracking
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {visibleTrackOrders.length === 0 && (
+                        <tr><td colSpan={6} className="p-8 text-center text-[#7a7f84]">No matching orders found to track.</td></tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -2175,6 +2359,58 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
             </div>
           </form>
         </div>
+      )}
+
+      {trackingOrder && (
+        <OrderTrackingModal
+          order={trackingOrder}
+          actorName={user.name}
+          onClose={() => setTrackingOrder(null)}
+          onSave={async (patch, notifyCustomer) => {
+            if (!demoMode) {
+              await apiRequest(`/api/orders/${trackingOrder.id}`, {
+                method: 'PATCH',
+                body: JSON.stringify(patch)
+              });
+              await loadApiData();
+            } else {
+              setLocalOrders((prev) =>
+                prev.map((x) => (x.id === trackingOrder.id ? { ...x, ...patch } : x))
+              );
+            }
+            const label = getOrderStatusMeta(patch.status).label;
+            logActivity(
+              `Updated tracking for ${trackingOrder.orderNumber}: ${label}${patch.trackingNumber ? ` (${patch.trackingNumber})` : ''}`,
+              'orders'
+            );
+            if (notifyCustomer && trackingOrder.customerEmail) {
+              const latestNote = patch.trackingEvents[0]?.note || '';
+              const statusSummary = [
+                label,
+                patch.courierName ? `Courier: ${patch.courierName}` : '',
+                patch.trackingNumber ? `Tracking #: ${patch.trackingNumber}` : '',
+                patch.trackingLocation ? `Location: ${patch.trackingLocation}` : '',
+                patch.estimatedDelivery ? `ETA: ${patch.estimatedDelivery}` : '',
+                latestNote ? `Note: ${latestNote}` : ''
+              ].filter(Boolean).join(' • ');
+              const re = renderEmailTemplate(getEmailTemplate(emailSettings, 'orderStatusChanged'), {
+                customer_name: trackingOrder.customerName,
+                order_number: trackingOrder.orderNumber,
+                status: statusSummary,
+                company_name: settings.storeName,
+                signature: emailSettings.signature
+              });
+              sendStatusEmail({
+                toEmail: trackingOrder.customerEmail,
+                subject: re.subject,
+                body: re.body,
+                event: 'order_tracking_updated',
+                triggerKey: 'orderStatusChanged'
+              });
+            }
+            toast(`Tracking saved & synced live for ${trackingOrder.orderNumber}!`, 'success');
+          }}
+        />
       )}
 
       {activeDoc && (

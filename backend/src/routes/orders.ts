@@ -13,13 +13,25 @@ function serialize(o: any) {
     tax: Number(o.tax),
     shipping: Number(o.shipping),
     total: Number(o.total),
+    courierName: o.courierName || '',
+    trackingNumber: o.trackingNumber || '',
+    trackingUrl: o.trackingUrl || '',
+    estimatedDelivery: o.estimatedDelivery || '',
+    trackingLocation: o.trackingLocation || '',
+    trackingEvents: Array.isArray(o.trackingEventsJson) ? o.trackingEventsJson : [],
     items: (o.items || []).map((i: any) => ({ ...i, addons: i.addonsJson, unitPrice: Number(i.unitPrice) }))
   };
 }
 
 ordersRouter.get('/track/:orderNumber', async (req, res) => {
-  const order = await prisma.order.findUnique({
-    where: { orderNumber: String(req.params.orderNumber).trim().toUpperCase() },
+  const q = String(req.params.orderNumber).trim().toUpperCase();
+  const order = await prisma.order.findFirst({
+    where: {
+      OR: [
+        { orderNumber: q },
+        { trackingNumber: q }
+      ]
+    },
     include: { items: true }
   });
   if (!order) { res.status(404).json({ error: 'Order not found.' }); return; }
@@ -124,6 +136,14 @@ ordersRouter.post('/manual', requireAuth, requireRole('ADMIN', 'MANAGER', 'SUPER
           paymentStatus: d.paymentStatus,
           status: d.status,
           notes: d.notes?.trim() || '',
+          trackingEventsJson: [{
+            id: `trk-${Date.now()}`,
+            status: d.status,
+            location: d.orderSource.replace(/_/g, ' '),
+            note: `Order created (${d.orderSource.replace(/_/g, ' ')}).`,
+            timestamp: new Date().toISOString(),
+            updatedBy: req.user!.name
+          }],
           items: { create: itemCreates }
         },
         include: { items: true }
@@ -245,6 +265,14 @@ ordersRouter.post('/', optionalAuth, async (req, res) => {
         paymentStatus: 'PENDING',
         status: 'CONFIRMED',
         notes: d.notes?.trim() || '',
+        trackingEventsJson: [{
+          id: `trk-${Date.now()}`,
+          status: 'CONFIRMED',
+          location: 'Online Storefront',
+          note: 'Order placed online and confirmed.',
+          timestamp: new Date().toISOString(),
+          updatedBy: 'System'
+        }],
         items: { create: itemCreates }
       },
       include: { items: true }
@@ -279,13 +307,29 @@ ordersRouter.patch('/:id', requireAuth, requireRole('ADMIN', 'MANAGER', 'SUPERVI
     tax: z.number().min(0).optional(),
     subtotal: z.number().min(0).optional(),
     total: z.number().min(0).optional(),
-    notes: z.string().optional()
+    notes: z.string().optional(),
+    courierName: z.string().max(120).optional(),
+    trackingNumber: z.string().max(120).optional(),
+    trackingUrl: z.string().max(500).optional(),
+    estimatedDelivery: z.string().max(40).optional(),
+    trackingLocation: z.string().max(180).optional(),
+    trackingEvents: z.array(z.object({
+      id: z.string(),
+      status: z.enum(['PENDING', 'CONFIRMED', 'MANUFACTURING', 'SHIPPED', 'DELIVERED', 'CANCELLED']),
+      location: z.string().max(180),
+      note: z.string().max(600),
+      timestamp: z.string(),
+      updatedBy: z.string().max(120).optional()
+    })).optional()
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: 'Invalid order update.' }); return; }
+  const { trackingEvents, ...rest } = parsed.data;
+  const data: any = { ...rest };
+  if (trackingEvents !== undefined) data.trackingEventsJson = trackingEvents;
   const updated = await prisma.order.update({
     where: { id: String(req.params.id) },
-    data: parsed.data,
+    data,
     include: { items: true }
   });
   await logAudit({ userId: req.user!.id, actor: req.user!.name, action: `Updated order ${updated.orderNumber}`, category: 'orders' });

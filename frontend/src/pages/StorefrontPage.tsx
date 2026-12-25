@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ShoppingCart, Heart, User as UserIcon, Search, Store, X,
-  Tag, Check, Palette, Menu, Phone, Mail, MapPin, Send, LayoutDashboard, ChevronDown
+  Tag, Check, Palette, Menu, Phone, Mail, MapPin, Send, LayoutDashboard, ChevronDown, Package
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { formatDate, formatMoney, getEffectivePrice } from '../lib/format';
@@ -12,11 +12,11 @@ import CartDrawer from '../components/CartDrawer';
 import ProductModal from '../components/ProductModal';
 import CheckoutModal from '../components/CheckoutModal';
 import TrackOrderModal from '../components/TrackOrderModal';
-import AccountModal, { type AccountTabMode } from '../components/AccountModal';
+import AccountModal, { type AccountTabMode, type SignedInSection } from '../components/AccountModal';
 
 export default function StorefrontPage() {
   const {
-    settings, pageContent, categories, products, coupons, reviews,
+    settings, pageContent, categories, products, coupons, reviews, demoOrders,
     user, cart, wishlist, demoMode, setCurrency, addToCart, toggleWishlist,
     toast, setLocalReviews, setLocalContacts
   } = useStore();
@@ -29,13 +29,18 @@ export default function StorefrontPage() {
 
   const [cartOpen, setCartOpen] = useState(false);
   const [wishOpen, setWishOpen] = useState(false);
-  const [accountModal, setAccountModal] = useState<{ open: boolean; mode: AccountTabMode }>({ open: false, mode: 'login' });
+  const [accountModal, setAccountModal] = useState<{ open: boolean; mode: AccountTabMode; section: SignedInSection }>({ open: false, mode: 'login', section: 'profile' });
   const [trackOpen, setTrackOpen] = useState(false);
   const [trackId, setTrackId] = useState('');
   const [reviewOpen, setReviewOpen] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [checkoutState, setCheckoutState] = useState<{ open: boolean; coupon: string; discount: number }>({ open: false, coupon: '', discount: 0 });
   const [preCoupon, setPreCoupon] = useState('');
+
+  const myOrderCount = useMemo(() => {
+    if (!user) return 0;
+    return demoOrders.filter((o) => o.userId === user.id || o.customerEmail.toLowerCase() === user.email.toLowerCase()).length;
+  }, [user, demoOrders]);
 
   const [quote, setQuote] = useState({ name: '', phone: '', email: '', spaceType: 'home', size: '', budget: '', message: '' });
   const [contact, setContact] = useState({ name: '', email: '', phone: '', subject: '', message: '' });
@@ -145,7 +150,12 @@ export default function StorefrontPage() {
               <a key={item.href + item.label} href={item.href} className="hover:opacity-75 whitespace-nowrap">{item.label}</a>
             ))}
             {user && (
-              <button onClick={() => setTrackOpen(true)} className="hover:opacity-75 cursor-pointer whitespace-nowrap">Track Order</button>
+              <>
+                <button onClick={() => setAccountModal({ open: true, mode: 'login', section: 'orders' })} className="hover:opacity-75 cursor-pointer whitespace-nowrap">
+                  My Orders{myOrderCount > 0 ? ` (${myOrderCount})` : ''}
+                </button>
+                <button onClick={() => { setTrackId(''); setTrackOpen(true); }} className="hover:opacity-75 cursor-pointer whitespace-nowrap">Track Order</button>
+              </>
             )}
           </nav>
 
@@ -189,16 +199,24 @@ export default function StorefrontPage() {
                     <Palette className="h-3.5 w-3.5" /> Edit Pages
                   </Link>
                 )}
-                <button onClick={() => setAccountModal({ open: true, mode: 'login' })} className={`inline-flex items-center gap-1.5 ${btnRadiusCls} border border-[#e5dfd5] bg-white px-2.5 py-1.5 text-xs font-semibold hover:border-[#141618] cursor-pointer whitespace-nowrap`}>
+                <button
+                  onClick={() => setAccountModal({ open: true, mode: 'login', section: 'orders' })}
+                  className={`inline-flex items-center gap-1 ${btnRadiusCls} border border-[#e5dfd5] bg-white px-2.5 py-1.5 text-xs font-semibold hover:border-[#b8864b] cursor-pointer whitespace-nowrap xl:hidden`}
+                  title="My Orders"
+                >
+                  <Package className="h-3.5 w-3.5 text-[#926632]" />
+                  {myOrderCount > 0 && <span className="text-[11px]">{myOrderCount}</span>}
+                </button>
+                <button onClick={() => setAccountModal({ open: true, mode: 'login', section: 'profile' })} className={`inline-flex items-center gap-1.5 ${btnRadiusCls} border border-[#e5dfd5] bg-white px-2.5 py-1.5 text-xs font-semibold hover:border-[#141618] cursor-pointer whitespace-nowrap`}>
                   <UserIcon className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">{user.name.split(' ')[0]}</span>
                 </button>
               </div>
             ) : (
               <div className="hidden items-center gap-1.5 sm:flex">
-                <button onClick={() => setAccountModal({ open: true, mode: 'login' })} className={`${btnRadiusCls} border border-[#e5dfd5] bg-white px-3 py-1.5 text-xs font-semibold hover:border-[#141618] cursor-pointer whitespace-nowrap`}>Login</button>
-                <button onClick={() => setAccountModal({ open: true, mode: 'register' })} className={`${btnRadiusCls} px-3 py-1.5 text-xs font-semibold text-white cursor-pointer whitespace-nowrap`} style={{ background: accent }}>Sign Up</button>
-                <button onClick={() => setAccountModal({ open: true, mode: 'vendor' })} className={`inline-flex items-center gap-1 ${btnRadiusCls} border border-[#141618] bg-[#141618] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 cursor-pointer whitespace-nowrap`}>
+                <button onClick={() => setAccountModal({ open: true, mode: 'login', section: 'profile' })} className={`${btnRadiusCls} border border-[#e5dfd5] bg-white px-3 py-1.5 text-xs font-semibold hover:border-[#141618] cursor-pointer whitespace-nowrap`}>Login</button>
+                <button onClick={() => setAccountModal({ open: true, mode: 'register', section: 'profile' })} className={`${btnRadiusCls} px-3 py-1.5 text-xs font-semibold text-white cursor-pointer whitespace-nowrap`} style={{ background: accent }}>Sign Up</button>
+                <button onClick={() => setAccountModal({ open: true, mode: 'vendor', section: 'profile' })} className={`inline-flex items-center gap-1 ${btnRadiusCls} border border-[#141618] bg-[#141618] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 cursor-pointer whitespace-nowrap`}>
                   <Store className="h-3.5 w-3.5" /> Vendor
                 </button>
               </div>
@@ -214,13 +232,18 @@ export default function StorefrontPage() {
           <div className="border-t border-[#e5dfd5] bg-white px-4 py-3 space-y-2 xl:hidden">
             <div className="flex flex-wrap gap-3 text-sm font-medium text-[#4e5358]">
               {visibleNav.map((item) => (<a key={item.href + item.label} href={item.href} onClick={() => setMobileMenu(false)}>{item.label}</a>))}
-              {user && <button onClick={() => { setMobileMenu(false); setTrackOpen(true); }}>Track Order</button>}
+              {user && (
+                <>
+                  <button onClick={() => { setMobileMenu(false); setAccountModal({ open: true, mode: 'login', section: 'orders' }); }}>My Orders ({myOrderCount})</button>
+                  <button onClick={() => { setMobileMenu(false); setTrackId(''); setTrackOpen(true); }}>Track Order</button>
+                </>
+              )}
             </div>
             {!user && (
               <div className="flex flex-wrap gap-2 border-t border-[#efeae1] pt-2.5">
-                <button onClick={() => { setMobileMenu(false); setAccountModal({ open: true, mode: 'login' }); }} className="rounded-full border border-[#e5dfd5] px-4 py-1.5 text-xs font-semibold">Login</button>
-                <button onClick={() => { setMobileMenu(false); setAccountModal({ open: true, mode: 'register' }); }} className="rounded-full px-4 py-1.5 text-xs font-semibold text-white" style={{ background: accent }}>Sign Up</button>
-                <button onClick={() => { setMobileMenu(false); setAccountModal({ open: true, mode: 'vendor' }); }} className="rounded-full bg-[#141618] px-4 py-1.5 text-xs font-semibold text-white">Vendor Login</button>
+                <button onClick={() => { setMobileMenu(false); setAccountModal({ open: true, mode: 'login', section: 'profile' }); }} className="rounded-full border border-[#e5dfd5] px-4 py-1.5 text-xs font-semibold">Login</button>
+                <button onClick={() => { setMobileMenu(false); setAccountModal({ open: true, mode: 'register', section: 'profile' }); }} className="rounded-full px-4 py-1.5 text-xs font-semibold text-white" style={{ background: accent }}>Sign Up</button>
+                <button onClick={() => { setMobileMenu(false); setAccountModal({ open: true, mode: 'vendor', section: 'profile' }); }} className="rounded-full bg-[#141618] px-4 py-1.5 text-xs font-semibold text-white">Vendor Login</button>
               </div>
             )}
           </div>
@@ -423,12 +446,15 @@ export default function StorefrontPage() {
             <a href="#contact" className="hover:text-[#e4c192]">Contact Us</a>
             {!user ? (
               <>
-                <button onClick={() => setAccountModal({ open: true, mode: 'login' })} className="hover:text-[#e4c192] cursor-pointer">Login</button>
-                <button onClick={() => setAccountModal({ open: true, mode: 'register' })} className="hover:text-[#e4c192] cursor-pointer">Sign Up</button>
-                <button onClick={() => setAccountModal({ open: true, mode: 'vendor' })} className="hover:text-[#e4c192] cursor-pointer">Vendor Portal</button>
+                <button onClick={() => setAccountModal({ open: true, mode: 'login', section: 'profile' })} className="hover:text-[#e4c192] cursor-pointer">Login</button>
+                <button onClick={() => setAccountModal({ open: true, mode: 'register', section: 'profile' })} className="hover:text-[#e4c192] cursor-pointer">Sign Up</button>
+                <button onClick={() => setAccountModal({ open: true, mode: 'vendor', section: 'profile' })} className="hover:text-[#e4c192] cursor-pointer">Vendor Portal</button>
               </>
             ) : (
-              <button onClick={() => setTrackOpen(true)} className="hover:text-[#e4c192] cursor-pointer">Track Order</button>
+              <>
+                <button onClick={() => setAccountModal({ open: true, mode: 'login', section: 'orders' })} className="hover:text-[#e4c192] cursor-pointer">My Orders</button>
+                <button onClick={() => { setTrackId(''); setTrackOpen(true); }} className="hover:text-[#e4c192] cursor-pointer">Track Order</button>
+              </>
             )}
             <span className="text-[#ded8ce]/60">{settings.footerNote}</span>
           </div>
@@ -494,7 +520,7 @@ export default function StorefrontPage() {
       <ProductModal product={selectedProduct} onClose={() => setSelectedProduct(null)} onAdded={() => setCartOpen(true)} />
       <CheckoutModal open={checkoutState.open} couponCode={checkoutState.coupon} discount={checkoutState.discount} onClose={() => setCheckoutState({ open: false, coupon: '', discount: 0 })} onTrack={(num) => { setTrackId(num); setTrackOpen(true); }} />
       <TrackOrderModal open={trackOpen} initialId={trackId} onClose={() => setTrackOpen(false)} />
-      <AccountModal open={accountModal.open} initialMode={accountModal.mode} onClose={() => setAccountModal({ ...accountModal, open: false })} onTrack={(num) => { setTrackId(num); setTrackOpen(true); }} />
+      <AccountModal open={accountModal.open} initialMode={accountModal.mode} initialSection={accountModal.section} onClose={() => setAccountModal({ ...accountModal, open: false })} onTrack={(num) => { setTrackId(num); setTrackOpen(true); }} />
     </div>
   );
 }

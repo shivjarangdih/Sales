@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X, CheckCircle2 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { apiRequest } from '../lib/api';
 import { formatMoney } from '../lib/format';
+import { getEmailTemplate, renderEmailTemplate } from '../lib/emailDefaults';
 import type { Order } from '../types';
 
 interface Props {
@@ -14,15 +15,26 @@ interface Props {
 }
 
 export default function CheckoutModal({ open, couponCode, discount, onClose, onTrack }: Props) {
-  const { cart, settings, user, demoMode, clearCart, recordDemoOrder, toast } = useStore();
+  const { cart, settings, user, demoMode, emailSettings, sendStatusEmail, clearCart, recordDemoOrder, logActivity, toast } = useStore();
   const [name, setName] = useState(user?.name || '');
   const [email, setEmail] = useState(user?.email || '');
   const [phone, setPhone] = useState(user?.phone || '');
-  const [address, setAddress] = useState('');
+  const [address, setAddress] = useState(user?.address || '');
+  const [gstin, setGstin] = useState(user?.gstin || '');
   const [paymentMethod, setPaymentMethod] = useState('UPI / Card');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
+
+  useEffect(() => {
+    if (open && !confirmedOrder) {
+      setName(user?.name || '');
+      setEmail(user?.email || '');
+      setPhone(user?.phone || '');
+      setAddress(user?.address || '');
+      setGstin(user?.gstin || '');
+    }
+  }, [open, user, confirmedOrder]);
 
   if (!open) return null;
 
@@ -55,13 +67,17 @@ export default function CheckoutModal({ open, couponCode, discount, onClose, onT
         toast(`Order ${order.orderNumber} saved to MySQL!`, 'success');
       } else {
         const orderNumber = 'ORD-2026-' + Math.floor(4100 + Math.random() * 5800);
+        const now = new Date().toISOString();
         const ord: Order = {
           id: `ord-${Date.now()}`,
           orderNumber,
-          customerName: name,
-          customerEmail: email,
-          customerPhone: phone,
-          shippingAddress: address,
+          userId: user?.id || null,
+          customerName: name.trim(),
+          customerEmail: email.trim().toLowerCase(),
+          customerPhone: phone.trim(),
+          customerGstin: gstin.trim().toUpperCase(),
+          shippingAddress: address.trim(),
+          orderSource: 'ONLINE',
           subtotal,
           discount,
           couponCode,
@@ -71,14 +87,45 @@ export default function CheckoutModal({ open, couponCode, discount, onClose, onT
           paymentMethod,
           paymentStatus: 'PENDING',
           status: 'CONFIRMED',
-          notes,
-          createdAt: new Date().toISOString(),
+          notes: notes.trim(),
+          trackingLocation: 'Order Desk',
+          trackingEvents: [
+            {
+              id: `trk-${Date.now()}`,
+              status: 'CONFIRMED',
+              location: 'Online Storefront',
+              note: 'Order placed online and confirmed. Preparing for fabrication.',
+              timestamp: now,
+              updatedBy: 'System'
+            }
+          ],
+          createdAt: now,
           items: cart.map((i) => ({ productId: i.productId, name: i.name, color: i.color, addons: i.addonNames, unitPrice: i.unitPrice, qty: i.qty }))
         };
         recordDemoOrder(ord);
+        logActivity(`Customer placed online order ${orderNumber} (${formatMoney(total, settings.currency)})`, 'orders', name.trim());
+        const rendered = renderEmailTemplate(getEmailTemplate(emailSettings, 'orderPlaced'), {
+          customer_name: ord.customerName,
+          order_number: ord.orderNumber,
+          channel: 'ONLINE',
+          amount: formatMoney(ord.total, settings.currency),
+          payment_status: `${ord.paymentStatus} (${ord.paymentMethod})`,
+          status: 'Confirmed',
+          gstin: ord.customerGstin || '—',
+          company_name: settings.storeName,
+          signature: emailSettings.signature
+        });
+        sendStatusEmail({
+          toEmail: ord.customerEmail,
+          subject: rendered.subject,
+          body: rendered.body,
+          event: 'order_placed',
+          triggerKey: 'orderPlaced',
+          ccAdmin: true
+        });
         setConfirmedOrder(ord);
         clearCart();
-        toast(`Order ${orderNumber} placed (preview mode)!`, 'success');
+        toast(`Order ${orderNumber} placed & synced live!`, 'success');
       }
     } catch (err: any) {
       toast(err.message || 'Could not place order.', 'error');
@@ -87,13 +134,18 @@ export default function CheckoutModal({ open, couponCode, discount, onClose, onT
     }
   };
 
+  const closeModal = () => {
+    setConfirmedOrder(null);
+    onClose();
+  };
+
   return (
     <div className="fixed inset-0 z-50 grid place-items-center p-4">
-      <div className="absolute inset-0 bg-black/55 backdrop-blur-xs" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/55 backdrop-blur-xs" onClick={closeModal} />
       <div className="relative max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-3xl border border-[#e5dfd5] bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-[#e5dfd5] px-6 py-4">
           <h3 className="font-display text-2xl font-bold">Checkout & Invoice</h3>
-          <button onClick={onClose} className="grid h-9 w-9 place-items-center rounded-full border border-[#e5dfd5]"><X className="h-4 w-4" /></button>
+          <button onClick={closeModal} className="grid h-9 w-9 place-items-center rounded-full border border-[#e5dfd5] cursor-pointer"><X className="h-4 w-4" /></button>
         </div>
         <div className="p-6">
           {confirmedOrder ? (
@@ -103,8 +155,8 @@ export default function CheckoutModal({ open, couponCode, discount, onClose, onT
               <p className="mt-1 text-sm text-[#4e5358]">Order ID: <strong>{confirmedOrder.orderNumber}</strong></p>
               <p className="mt-2 text-sm text-[#7a7f84]">Total Payable: <strong>{formatMoney(confirmedOrder.total, settings.currency)}</strong></p>
               <div className="mt-6 flex justify-center gap-3">
-                <button onClick={() => { onClose(); onTrack(confirmedOrder.orderNumber); }} className="rounded-full bg-[#141618] px-6 py-2.5 text-sm font-semibold text-white">Track Order</button>
-                <button onClick={() => { setConfirmedOrder(null); onClose(); }} className="rounded-full border border-[#e5dfd5] px-6 py-2.5 text-sm font-semibold">Done</button>
+                <button onClick={() => { const num = confirmedOrder.orderNumber; setConfirmedOrder(null); onClose(); onTrack(num); }} className="rounded-full bg-[#141618] px-6 py-2.5 text-sm font-semibold text-white cursor-pointer">Track Order</button>
+                <button onClick={closeModal} className="rounded-full border border-[#e5dfd5] px-6 py-2.5 text-sm font-semibold cursor-pointer">Done</button>
               </div>
             </div>
           ) : (
@@ -113,7 +165,10 @@ export default function CheckoutModal({ open, couponCode, discount, onClose, onT
                 <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Full Name *" className="rounded-xl border border-[#e5dfd5] bg-[#faf8f4] px-3.5 py-2.5 text-sm outline-none focus:border-[#b8864b]" />
                 <input required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone *" className="rounded-xl border border-[#e5dfd5] bg-[#faf8f4] px-3.5 py-2.5 text-sm outline-none focus:border-[#b8864b]" />
               </div>
-              <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email Address *" className="w-full rounded-xl border border-[#e5dfd5] bg-[#faf8f4] px-3.5 py-2.5 text-sm outline-none focus:border-[#b8864b]" />
+              <div className="grid gap-3 sm:grid-cols-2">
+                <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email Address *" className="rounded-xl border border-[#e5dfd5] bg-[#faf8f4] px-3.5 py-2.5 text-sm outline-none focus:border-[#b8864b]" />
+                <input value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} placeholder="GSTIN (optional)" className="rounded-xl border border-[#e5dfd5] bg-[#faf8f4] px-3.5 py-2.5 text-sm font-mono uppercase outline-none focus:border-[#b8864b]" />
+              </div>
               <textarea required value={address} onChange={(e) => setAddress(e.target.value)} rows={3} placeholder="Delivery & Crane Access Address *" className="w-full rounded-xl border border-[#e5dfd5] bg-[#faf8f4] px-3.5 py-2.5 text-sm outline-none focus:border-[#b8864b]" />
               <div className="grid gap-3 sm:grid-cols-2">
                 <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} className="rounded-xl border border-[#e5dfd5] bg-[#faf8f4] px-3.5 py-2.5 text-sm outline-none">
