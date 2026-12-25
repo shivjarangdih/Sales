@@ -5,28 +5,30 @@ import {
   Building2, Users, Settings, LogOut, Plus, Trash2, Pencil, Printer,
   Download, ExternalLink, Palette, Mail, FileCheck2, Search, KeyRound,
   CheckCircle2, XCircle, Send, Upload, RefreshCw, ChevronDown, ChevronRight,
-  Menu, X, ShieldCheck, Wallet, History, UserPlus, ShoppingBag
+  Menu, X, ShieldCheck, Wallet, History, UserPlus, ShoppingBag, FileText, Copy
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { apiRequest } from '../lib/api';
-import { exportCsv, formatDate, formatMoney, getEffectivePrice } from '../lib/format';
-import { DEMO_LOGS } from '../lib/demoData';
+import { exportCsv, formatDate, formatDateTime, formatMoney, getEffectivePrice } from '../lib/format';
 import {
   ALL_PERMISSIONS, getUserPermissions, hasPerm, isStaffRole, ROLE_META, STAFF_ROLES
 } from '../lib/permissions';
+import { ALL_DOC_TYPES, DOC_TYPE_META, generateDocNumber, orderToBillingDoc } from '../lib/invoiceDefaults';
 import type {
-  AuditLog, ContactQuery, Coupon, Order, OrderSource, PermissionKey, Product, Review, RolePermissionsMap, User, UserRole, Vendor, VendorQuote
+  AuditLog, BillingDocument, ContactQuery, Coupon, Order, OrderSource, PermissionKey, Product, Review, RolePermissionsMap, User, UserRole, Vendor, VendorQuote
 } from '../types';
 import PageDesignerEditor from '../components/PageDesignerEditor';
 import OfflineOrderModal from '../components/OfflineOrderModal';
 import RoleRightsPanel from '../components/RoleRightsPanel';
+import InvoiceDesignerPanel from '../components/InvoiceDesignerPanel';
+import DocumentModal from '../components/DocumentModal';
 
 type ViewId =
   | 'dashboard'
   | 'products-list' | 'product-post' | 'inventory' | 'pricing' | 'discounts'
   | 'vendors-list' | 'vendor-items' | 'vendor-quotes' | 'vendor-quote-new'
   | 'staff-list' | 'user-roles' | 'customers-list'
-  | 'orders' | 'contacts' | 'payouts'
+  | 'orders' | 'documents' | 'invoice-designer' | 'contacts' | 'payouts'
   | 'designer' | 'categories' | 'reviews'
   | 'settings' | 'audit-logs' | 'my-profile';
 
@@ -73,7 +75,9 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
   const {
     user, demoMode, settings, categories, products, coupons, reviews, demoOrders,
     vendors: storeVendors, contacts: storeContacts, vendorQuotes: storeVendorQuotes, localUsers, rolePermissions,
-    login, logout, toast, saveRolePermissions, setLocalProducts, setLocalSettings, setLocalCategories, setLocalCoupons,
+    auditLogs: storeAuditLogs, invoiceTemplate, billingDocs,
+    login, logout, toast, saveRolePermissions, setBillingDocs, logActivity,
+    setLocalProducts, setLocalSettings, setLocalCategories, setLocalCoupons,
     setLocalReviews, setLocalVendors, setLocalContacts, setLocalVendorQuotes, setLocalUsers, setLocalOrders, resetDemoDatabase
   } = useStore();
   const navigate = useNavigate();
@@ -98,7 +102,8 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
   const [apiContacts, setApiContacts] = useState<ContactQuery[]>(storeContacts);
   const [apiVendorQuotes, setApiVendorQuotes] = useState<VendorQuote[]>(storeVendorQuotes);
   const [apiReviews, setApiReviews] = useState<Review[]>(reviews);
-  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(DEMO_LOGS);
+  const [apiAuditLogs, setApiAuditLogs] = useState<AuditLog[]>(storeAuditLogs);
+  const auditLogs = demoMode ? storeAuditLogs : apiAuditLogs;
 
   const isAdmin = user?.role === 'ADMIN';
   const isVendor = user?.role === 'VENDOR';
@@ -124,8 +129,16 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
 
   // Filters & search
   const [prodSearch, setProdSearch] = useState('');
+  const [invSearch, setInvSearch] = useState('');
   const [userSearch, setUserSearch] = useState('');
   const [contactSearch, setContactSearch] = useState('');
+  const [orderSearch, setOrderSearch] = useState('');
+  const [orderSourceFilter, setOrderSourceFilter] = useState('all');
+  const [docSearch, setDocSearch] = useState('');
+  const [docTypeFilter, setDocTypeFilter] = useState('all');
+  const [logSearch, setLogSearch] = useState('');
+  const [logCategoryFilter, setLogCategoryFilter] = useState('all');
+  const [logRange, setLogRange] = useState<'all' | 'today' | 'yesterday' | '7d' | '30d'>('all');
   const [selectedVendorFilter, setSelectedVendorFilter] = useState('all');
 
   // Forms & modals
@@ -134,13 +147,18 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
   const [editingContact, setEditingContact] = useState<Partial<ContactQuery> | null>(null);
   const [editingCustomer, setEditingCustomer] = useState<(Partial<User> & { password?: string }) | null>(null);
   const [showOfflineOrder, setShowOfflineOrder] = useState(false);
+  const [editingOrder, setEditingOrder] = useState<Order | null>(null);
+  const [editingInvItem, setEditingInvItem] = useState<{
+    id?: string; name: string; sku: string; categoryId: string; price: number; costPrice: number;
+    stock: number; lowStockThreshold: number; status: Product['status']; size: string;
+  } | null>(null);
+  const [activeDoc, setActiveDoc] = useState<BillingDocument | null>(null);
   const [editingCreds, setEditingCreds] = useState<{
     id: string; name: string; email: string; password: string; role: UserRole; status: User['status'];
     vendorId: string | null; useCustomRights: boolean; customPermissions: PermissionKey[];
   } | null>(null);
   const [approveModal, setApproveModal] = useState<{ quote: VendorQuote; qty: number; sellingPrice: number; adminNote: string } | null>(null);
   const [denyModal, setDenyModal] = useState<{ quote: VendorQuote; adminNote: string } | null>(null);
-  const [invoiceOrder, setInvoiceOrder] = useState<Order | null>(null);
 
   const [newUser, setNewUser] = useState({ name: '', email: '', password: '', role: 'DESIGNER' as UserRole, city: '', phone: '', vendorId: '' });
   const [newCoupon, setNewCoupon] = useState({ code: '', type: 'PERCENT' as 'PERCENT' | 'FIXED', value: 10, minOrder: 50000, categoryScope: 'all' });
@@ -179,7 +197,7 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
         if (cList.length) setApiCoupons(cList);
         if (ctList.length) setApiContacts(ctList);
         if (rList.length) setApiReviews(rList);
-        if (ov.auditLogs?.length) setAuditLogs(ov.auditLogs);
+        if (ov.auditLogs?.length) setApiAuditLogs(ov.auditLogs);
       }
     } catch (err: any) { toast(err.message || 'Sync error', 'error'); }
   }, [demoMode, user, toast]);
@@ -295,6 +313,8 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
       id: 'orders', label: 'Orders & Inquiries', icon: ClipboardList,
       children: [
         ...(can('orders.view') || can('orders.create') ? [{ id: 'orders' as ViewId, label: 'Orders & Invoices' }] : []),
+        ...(can('orders.view') || can('orders.create') ? [{ id: 'documents' as ViewId, label: 'Documents & E-Way Bills', badge: billingDocs.length || undefined }] : []),
+        ...(can('settings.manage') || can('orders.manage') ? [{ id: 'invoice-designer' as ViewId, label: 'Invoice Designer' }] : []),
         ...(can('contacts.manage') ? [{ id: 'contacts' as ViewId, label: 'Contact / Reach Us', badge: openContacts.length }] : [])
       ]
     },
@@ -701,8 +721,8 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
   };
 
   const handleCreateOfflineOrder = async (payload: {
-    userId: string | null; saveCustomer: boolean; customerName: string; customerEmail: string;
-    customerPhone: string; customerCity: string; shippingAddress: string; orderSource: OrderSource;
+    id?: string; userId: string | null; saveCustomer: boolean; customerName: string; customerEmail: string;
+    customerPhone: string; customerGstin: string; customerCity: string; shippingAddress: string; orderSource: OrderSource;
     paymentMethod: string; paymentStatus: Order['paymentStatus']; status: Order['status'];
     discount: number; shipping: number; taxRate: number; couponCode: string; notes: string;
     items: Array<{ productId: string; name: string; color: string; unitPrice: number; qty: number }>;
@@ -710,6 +730,38 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
   }) => {
     const email = payload.customerEmail || `offline-${payload.customerPhone.replace(/\D/g, '') || Date.now()}@adityadecor.local`;
     try {
+      if (payload.id) {
+        if (!demoMode) {
+          await apiRequest(`/api/orders/${payload.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({
+              customerName: payload.customerName, customerEmail: email, customerPhone: payload.customerPhone,
+              customerGstin: payload.customerGstin, shippingAddress: payload.shippingAddress,
+              orderSource: payload.orderSource, paymentMethod: payload.paymentMethod,
+              paymentStatus: payload.paymentStatus, status: payload.status,
+              discount: payload.discount, shipping: payload.shipping, tax: payload.tax,
+              subtotal: payload.subtotal, total: payload.total, notes: payload.notes
+            })
+          });
+          await loadApiData();
+        } else {
+          setLocalOrders((prev) => prev.map((o) => o.id === payload.id ? {
+            ...o,
+            customerName: payload.customerName, customerEmail: email, customerPhone: payload.customerPhone,
+            customerGstin: payload.customerGstin, shippingAddress: payload.shippingAddress,
+            orderSource: payload.orderSource, paymentMethod: payload.paymentMethod,
+            paymentStatus: payload.paymentStatus, status: payload.status,
+            discount: payload.discount, shipping: payload.shipping, tax: payload.tax,
+            subtotal: payload.subtotal, total: payload.total, couponCode: payload.couponCode, notes: payload.notes,
+            items: payload.items.map((i) => ({ productId: i.productId, name: i.name, color: i.color, addons: [], unitPrice: i.unitPrice, qty: i.qty }))
+          } : o));
+        }
+        logActivity(`Modified order for ${payload.customerName} (${payload.orderSource})`, 'orders');
+        toast('Order updated live!', 'success');
+        setEditingOrder(null);
+        return;
+      }
+
       let linkedUserId = payload.userId;
       if (!demoMode) {
         if (!linkedUserId && payload.saveCustomer) {
@@ -730,7 +782,8 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
           body: JSON.stringify({
             userId: linkedUserId,
             customerName: payload.customerName, customerEmail: email,
-            customerPhone: payload.customerPhone, shippingAddress: payload.shippingAddress,
+            customerPhone: payload.customerPhone, customerGstin: payload.customerGstin,
+            shippingAddress: payload.shippingAddress,
             orderSource: payload.orderSource, paymentMethod: payload.paymentMethod,
             paymentStatus: payload.paymentStatus, status: payload.status,
             discount: payload.discount, shipping: payload.shipping, taxRate: payload.taxRate,
@@ -768,6 +821,7 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
           customerName: payload.customerName,
           customerEmail: email,
           customerPhone: payload.customerPhone,
+          customerGstin: payload.customerGstin,
           shippingAddress: payload.shippingAddress,
           orderSource: payload.orderSource,
           subtotal: payload.subtotal,
@@ -791,6 +845,7 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
           return sold > 0 ? { ...p, stock: Math.max(0, p.stock - sold) } : p;
         }));
       }
+      logActivity(`Created ${payload.orderSource} order for ${payload.customerName} (${formatMoney(payload.total, settings.currency)})`, 'orders');
       toast('Offline order created & stock updated live!', 'success');
     } catch (err: any) { toast(err.message, 'error'); }
   };
@@ -798,6 +853,7 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
   const handleSaveRightsMatrix = async (next: RolePermissionsMap) => {
     try {
       await saveRolePermissions(next);
+      logActivity('Updated Role Rights & Permissions Matrix', 'roles');
       toast('Role rights & permissions updated live!', 'success');
     } catch (err: any) { toast(err.message, 'error'); }
   };
@@ -941,14 +997,32 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-full bg-[#f5ecdf] px-3 py-1 text-xs font-bold text-[#926632]">{user.name} ({ROLE_META[user.role].label})</span>
-            {can('orders.create') && (
-              <button onClick={() => setShowOfflineOrder(true)} className="inline-flex items-center gap-1.5 rounded-lg border border-[#b8864b] bg-white px-3 py-2 text-xs font-semibold text-[#926632] hover:bg-[#faf4ea] cursor-pointer">
+            {view === 'orders' && can('orders.create') && (
+              <button onClick={() => { setEditingOrder(null); setShowOfflineOrder(true); }} className="inline-flex items-center gap-1.5 rounded-lg bg-[#b8864b] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#926632] cursor-pointer">
                 <ShoppingBag className="h-3.5 w-3.5" /> Add Offline Order
               </button>
             )}
-            {can('products.manage') && (
+            {view === 'products-list' && can('products.manage') && (
               <button onClick={() => selectView('product-post')} className="inline-flex items-center gap-1.5 rounded-lg bg-[#b8864b] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#926632] cursor-pointer">
-                <Plus className="h-4 w-4" /> Post Product
+                <Plus className="h-4 w-4" /> Add Product
+              </button>
+            )}
+            {view === 'inventory' && can('inventory.manage') && (
+              <button onClick={() => setEditingInvItem({ name: '', sku: '', categoryId: categories[0]?.id || 'home', price: 250000, costPrice: 170000, stock: 5, lowStockThreshold: 2, status: 'ACTIVE', size: '20 ft' })} className="inline-flex items-center gap-1.5 rounded-lg bg-[#b8864b] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#926632] cursor-pointer">
+                <Plus className="h-4 w-4" /> Add Inventory Item
+              </button>
+            )}
+            {view === 'documents' && (can('orders.create') || can('orders.manage')) && (
+              <button onClick={() => setActiveDoc({
+                id: `doc-${Date.now()}`, docNumber: generateDocNumber('TAX_INVOICE'), docType: 'TAX_INVOICE',
+                docDate: new Date().toISOString().slice(0, 10), customerName: '', customerEmail: '', customerPhone: '',
+                customerAddress: '', customerGstin: '', placeOfSupply: `${invoiceTemplate.stateName} (${invoiceTemplate.stateCode})`,
+                orderSource: 'OFFLINE_STORE', taxMode: 'INTRA', paymentTerms: 'Due on Delivery', paymentMethod: 'Bank Transfer / NEFT',
+                ewayBillNo: '', ewayValidUntil: '', vehicleNo: '', transporterName: '', transporterId: '', lrNumber: '', distanceKm: '',
+                supplyType: 'Outward Supply', items: [{ name: '', hsnCode: '9406', qty: 1, unitPrice: 0, taxPercent: settings.taxRate || 18 }],
+                discount: 0, shipping: 0, subtotal: 0, tax: 0, total: 0, notes: '', status: 'DRAFT', createdAt: new Date().toISOString()
+              })} className="inline-flex items-center gap-1.5 rounded-lg bg-[#b8864b] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#926632] cursor-pointer">
+                <Plus className="h-4 w-4" /> New Document / E-Way
               </button>
             )}
           </div>
@@ -991,7 +1065,7 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
                 <div className="relative"><Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-[#7a7f84]" /><input value={prodSearch} onChange={(e) => setProdSearch(e.target.value)} placeholder="Search SKU, product..." className="h-8 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] pl-8 pr-3 text-xs" /></div>
                 <div className="flex gap-2">
                   <button onClick={() => exportCsv(activeProducts, [{ label: 'SKU', get: (p) => p.sku }, { label: 'Name', get: (p) => p.name }, { label: 'Category', get: (p) => p.categoryId }, { label: 'Price', get: (p) => p.price }, { label: 'Stock', get: (p) => p.stock }], 'aditya-decor-products.csv')} className="inline-flex items-center gap-1 rounded-lg border border-[#e5dfd5] px-3 py-1.5 text-xs font-semibold"><Download className="h-3.5 w-3.5" /> CSV</button>
-                  <button onClick={() => selectView('product-post')} className="rounded-lg bg-[#b8864b] px-3 py-1.5 text-xs font-semibold text-white cursor-pointer">+ List Product</button>
+                  <button onClick={() => selectView('product-post')} className="rounded-lg bg-[#b8864b] px-3 py-1.5 text-xs font-semibold text-white cursor-pointer">+ Add Product</button>
                 </div>
               </div>
               <div className="overflow-x-auto">
@@ -1009,7 +1083,7 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
                           <td className="p-3"><input type="number" defaultValue={p.price} onBlur={(e) => inlinePriceUpdate(p.id, 'price', Number(e.target.value))} className="w-24 rounded border border-[#e5dfd5] px-2 py-1 text-xs font-bold" /></td>
                           <td className="p-3"><input type="number" defaultValue={cost} onBlur={(e) => inlinePriceUpdate(p.id, 'costPrice', Number(e.target.value))} className="w-24 rounded border border-[#e5dfd5] px-2 py-1 text-xs" /></td>
                           <td className="p-3"><span className="rounded-full bg-emerald-50 px-2 py-0.5 font-bold text-emerald-700">{margin}%</span></td>
-                          <td className="p-3 font-bold">{p.stock}</td>
+                          <td className="p-3"><input type="number" defaultValue={p.stock} onBlur={(e) => { const n = Math.max(0, Number(e.target.value)); inlinePriceUpdate(p.id, 'stock' as any, n); logActivity(`Updated stock for ${p.name} to ${n}`, 'inventory'); }} className="w-16 rounded border border-[#e5dfd5] px-2 py-1 text-xs font-bold" /></td>
                           <td className="p-3"><Badge value={p.status} /></td>
                           <td className="p-3 flex gap-1.5">
                             <button onClick={() => openEditProduct(p)} className="rounded border border-[#e5dfd5] p-1.5"><Pencil className="h-3.5 w-3.5" /></button>
@@ -1128,7 +1202,7 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
                           <td className="p-3 uppercase">{p.categoryId}</td>
                           <td className="p-3 font-bold">{formatMoney(p.price, settings.currency)}</td>
                           <td className="p-3">{formatMoney(p.costPrice || 0, settings.currency)}</td>
-                          <td className="p-3 font-bold">{p.stock}</td>
+                          <td className="p-3"><input type="number" defaultValue={p.stock} onBlur={(e) => { const n = Math.max(0, Number(e.target.value)); inlinePriceUpdate(p.id, 'stock' as any, n); logActivity(`Updated stock for ${p.name} to ${n}`, 'inventory'); }} className="w-16 rounded border border-[#e5dfd5] px-2 py-1 text-xs font-bold" /></td>
                           <td className="p-3"><button onClick={() => openEditProduct(p)} className="rounded border border-[#e5dfd5] px-2.5 py-1 font-semibold">Edit</button></td>
                         </tr>
                       );
@@ -1342,17 +1416,77 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
             </div>
           )}
 
-          {/* INVENTORY */}
+          {/* INVENTORY — FULL ADD / EDIT / MODIFY / DELETE */}
           {view === 'inventory' && (
-            <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">Product</th><th className="p-3">SKU</th><th className="p-3">Stock</th><th className="p-3">Quick Adjust</th></tr></thead>
-                <tbody className="divide-y divide-[#efeae1]">
-                  {activeProducts.map((p) => (
-                    <tr key={p.id}><td className="p-3 font-bold">{p.name}</td><td className="p-3 font-mono">{p.sku}</td><td className="p-3 font-bold text-sm">{p.stock}</td><td className="p-3 flex gap-1.5"><button onClick={() => adjustStock(p.id, -1)} className="rounded border border-[#e5dfd5] px-2.5 py-1 font-bold">−1</button><button onClick={() => adjustStock(p.id, 1)} className="rounded border border-[#e5dfd5] px-2.5 py-1 font-bold">+1</button><button onClick={() => adjustStock(p.id, 5)} className="rounded bg-emerald-50 border border-emerald-200 px-2.5 py-1 font-bold text-emerald-700">+5</button></td></tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5dfd5] px-5 py-3.5">
+                <h3 className="text-sm font-bold">Inventory & Stock ({activeProducts.filter((p) => !invSearch.trim() || `${p.name} ${p.sku}`.toLowerCase().includes(invSearch.trim().toLowerCase())).length})</h3>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input value={invSearch} onChange={(e) => setInvSearch(e.target.value)} placeholder="Search SKU or item..." className="h-8 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 text-xs" />
+                  {can('inventory.manage') && (
+                    <button
+                      onClick={() => setEditingInvItem({ name: '', sku: '', categoryId: categories[0]?.id || 'home', price: 250000, costPrice: 170000, stock: 5, lowStockThreshold: 2, status: 'ACTIVE', size: '20 ft' })}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#b8864b] px-3 text-xs font-semibold text-white hover:bg-[#926632] cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add Inventory Item
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">Product</th><th className="p-3">SKU</th><th className="p-3">Stock Qty</th><th className="p-3">Low Alert</th><th className="p-3">Quick Adjust</th><th className="p-3">Actions</th></tr></thead>
+                  <tbody className="divide-y divide-[#efeae1]">
+                    {activeProducts.filter((p) => !invSearch.trim() || `${p.name} ${p.sku}`.toLowerCase().includes(invSearch.trim().toLowerCase())).map((p) => (
+                      <tr key={p.id}>
+                        <td className="p-3"><strong>{p.name}</strong><div className="text-[10px] uppercase text-[#7a7f84]">{p.categoryId} • {p.size}</div></td>
+                        <td className="p-3 font-mono">{p.sku}</td>
+                        <td className="p-3">
+                          <input
+                            type="number"
+                            min={0}
+                            key={`stk-${p.id}-${p.stock}`}
+                            defaultValue={p.stock}
+                            onBlur={(e) => {
+                              const nextVal = Math.max(0, Number(e.target.value));
+                              if (nextVal !== p.stock) {
+                                inlinePriceUpdate(p.id, 'stock' as any, nextVal);
+                                logActivity(`Set stock for ${p.name} to ${nextVal}`, 'inventory');
+                              }
+                            }}
+                            className={`w-20 rounded border px-2 py-1 text-xs font-bold ${p.stock <= (p.lowStockThreshold || 2) ? 'border-red-300 bg-red-50 text-red-700' : 'border-[#e5dfd5] bg-[#faf8f4]'}`}
+                          />
+                        </td>
+                        <td className="p-3">
+                          <input
+                            type="number"
+                            min={0}
+                            key={`thr-${p.id}-${p.lowStockThreshold}`}
+                            defaultValue={p.lowStockThreshold || 2}
+                            onBlur={(e) => {
+                              const nextVal = Math.max(0, Number(e.target.value));
+                              if (nextVal !== (p.lowStockThreshold || 2)) {
+                                if (!demoMode) apiRequest(`/api/products/${p.id}`, { method: 'PATCH', body: JSON.stringify({ lowStockThreshold: nextVal }) }).catch(() => {});
+                                else setLocalProducts((prev) => prev.map((x) => x.id === p.id ? { ...x, lowStockThreshold: nextVal } : x));
+                                logActivity(`Updated low-stock alert for ${p.name} to ${nextVal}`, 'inventory');
+                                toast('Threshold updated', 'success');
+                              }
+                            }}
+                            className="w-16 rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs"
+                          />
+                        </td>
+                        <td className="p-3"><div className="flex gap-1"><button onClick={() => { adjustStock(p.id, -1); logActivity(`Reduced stock (-1) for ${p.name}`, 'inventory'); }} className="rounded border border-[#e5dfd5] px-2 py-1 font-bold cursor-pointer">−1</button><button onClick={() => { adjustStock(p.id, 1); logActivity(`Increased stock (+1) for ${p.name}`, 'inventory'); }} className="rounded border border-[#e5dfd5] px-2 py-1 font-bold cursor-pointer">+1</button><button onClick={() => { adjustStock(p.id, 5); logActivity(`Restocked (+5) for ${p.name}`, 'inventory'); }} className="rounded bg-emerald-50 border border-emerald-200 px-2 py-1 font-bold text-emerald-700 cursor-pointer">+5</button></div></td>
+                        <td className="p-3">
+                          <div className="flex gap-1.5">
+                            <button title="Edit inventory item" onClick={() => setEditingInvItem({ id: p.id, name: p.name, sku: p.sku, categoryId: p.categoryId, price: p.price, costPrice: p.costPrice || 0, stock: p.stock, lowStockThreshold: p.lowStockThreshold || 2, status: p.status, size: p.size })} className="rounded border border-[#e5dfd5] p-1.5 hover:bg-[#faf8f4] cursor-pointer"><Pencil className="h-3.5 w-3.5" /></button>
+                            <button title="Delete inventory item" onClick={() => { deleteProduct(p.id); logActivity(`Deleted inventory item ${p.name} (${p.sku})`, 'inventory'); }} className="rounded border border-red-200 bg-red-50 p-1.5 text-red-700 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 
@@ -1390,40 +1524,147 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
             </div>
           )}
 
-          {/* ORDERS */}
-          {view === 'orders' && (
-            <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5dfd5] px-5 py-3.5">
-                <h3 className="text-sm font-bold">Orders & Invoices ({activeOrders.length})</h3>
-                {can('orders.create') && (
-                  <button
-                    onClick={() => setShowOfflineOrder(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#b8864b] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#926632] cursor-pointer"
-                  >
-                    <Plus className="h-3.5 w-3.5" /> Add Offline Order
-                  </button>
-                )}
+          {/* ORDERS — FULL ADD / EDIT / DELETE / INVOICE & E-WAY BILL */}
+          {view === 'orders' && (() => {
+            const visibleOrders = activeOrders.filter((o) => {
+              const matchSource = orderSourceFilter === 'all' || (o.orderSource || 'ONLINE') === orderSourceFilter;
+              const q = orderSearch.trim().toLowerCase();
+              const matchSearch = !q || `${o.orderNumber} ${o.customerName} ${o.customerPhone} ${o.customerEmail}`.toLowerCase().includes(q);
+              return matchSource && matchSearch;
+            });
+            return (
+              <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5dfd5] px-5 py-3.5">
+                  <h3 className="text-sm font-bold">Orders & Invoices ({visibleOrders.length})</h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input value={orderSearch} onChange={(e) => setOrderSearch(e.target.value)} placeholder="Search order #, customer..." className="h-8 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 text-xs" />
+                    <select value={orderSourceFilter} onChange={(e) => setOrderSourceFilter(e.target.value)} className="h-8 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-2.5 text-xs font-semibold">
+                      <option value="all">All Channels</option>
+                      <option value="ONLINE">Online</option>
+                      <option value="OFFLINE_STORE">Offline Store</option>
+                      <option value="PHONE_CALL">Phone Call</option>
+                      <option value="WHATSAPP">WhatsApp</option>
+                      <option value="REFERRAL">Referral</option>
+                      <option value="OTHER">Other</option>
+                    </select>
+                    {can('orders.create') && (
+                      <button
+                        onClick={() => { setEditingOrder(null); setShowOfflineOrder(true); }}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#b8864b] px-3 text-xs font-semibold text-white hover:bg-[#926632] cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" /> Add Offline Order
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">Order</th><th className="p-3">Channel</th><th className="p-3">Customer</th><th className="p-3">Total</th><th className="p-3">Payment</th><th className="p-3">Status</th><th className="p-3">Actions</th></tr></thead>
+                    <tbody className="divide-y divide-[#efeae1]">
+                      {visibleOrders.map((o) => (
+                        <tr key={o.id}>
+                          <td className="p-3"><strong>{o.orderNumber}</strong><div className="text-[#7a7f84]">{formatDate(o.createdAt)}</div></td>
+                          <td className="p-3"><Badge value={o.orderSource || 'ONLINE'} /></td>
+                          <td className="p-3"><strong>{o.customerName}</strong><div className="text-[#7a7f84]">{o.customerPhone || o.customerEmail}</div>{o.customerGstin && <div className="font-mono text-[10px] text-[#926632]">GST: {o.customerGstin}</div>}</td>
+                          <td className="p-3 font-bold">{formatMoney(o.total, settings.currency)}</td>
+                          <td className="p-3"><select disabled={!can('orders.manage')} value={o.paymentStatus} onChange={async (e) => { const v = e.target.value as Order['paymentStatus']; if (!demoMode) await apiRequest(`/api/orders/${o.id}`, { method: 'PATCH', body: JSON.stringify({ paymentStatus: v }) }); else setLocalOrders((p) => p.map((x) => x.id === o.id ? { ...x, paymentStatus: v } : x)); logActivity(`Changed payment status of ${o.orderNumber} to ${v}`, 'orders'); toast('Updated', 'success'); }} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs disabled:opacity-60">{['PENDING', 'PARTIAL', 'PAID', 'REFUNDED'].map((s) => <option key={s}>{s}</option>)}</select></td>
+                          <td className="p-3"><select disabled={!can('orders.manage')} value={o.status} onChange={async (e) => { const v = e.target.value as Order['status']; if (!demoMode) await apiRequest(`/api/orders/${o.id}`, { method: 'PATCH', body: JSON.stringify({ status: v }) }); else setLocalOrders((p) => p.map((x) => x.id === o.id ? { ...x, status: v } : x)); logActivity(`Changed status of ${o.orderNumber} to ${v}`, 'orders'); toast('Updated', 'success'); }} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs disabled:opacity-60">{['PENDING', 'CONFIRMED', 'MANUFACTURING', 'SHIPPED', 'DELIVERED', 'CANCELLED'].map((s) => <option key={s}>{s}</option>)}</select></td>
+                          <td className="p-3">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button title="Invoice / E-Way Bill" onClick={() => setActiveDoc(orderToBillingDoc(o, 'TAX_INVOICE', settings.taxRate || 18))} className="inline-flex items-center gap-1 rounded border border-[#e5dfd5] bg-white px-2.5 py-1 font-semibold hover:bg-[#faf8f4] cursor-pointer"><Printer className="h-3.5 w-3.5" /> Invoice / E-Way</button>
+                              {can('orders.manage') && (
+                                <button title="Edit order" onClick={() => { setEditingOrder(o); setShowOfflineOrder(true); }} className="rounded border border-[#e5dfd5] bg-white p-1.5 hover:bg-[#faf8f4] cursor-pointer"><Pencil className="h-3.5 w-3.5" /></button>
+                              )}
+                              {can('orders.manage') && (
+                                <button title="Delete order" onClick={async () => {
+                                  if (!confirm(`Delete order ${o.orderNumber}? Stock will be restored.`)) return;
+                                  if (!demoMode) { await apiRequest(`/api/orders/${o.id}`, { method: 'DELETE' }); await loadApiData(); }
+                                  else {
+                                    if (o.status !== 'CANCELLED') {
+                                      setLocalProducts((prev) => prev.map((p) => {
+                                        const qty = o.items.filter((i) => i.productId === p.id).reduce((s, i) => s + i.qty, 0);
+                                        return qty > 0 ? { ...p, stock: p.stock + qty } : p;
+                                      }));
+                                    }
+                                    setLocalOrders((prev) => prev.filter((x) => x.id !== o.id));
+                                  }
+                                  logActivity(`Deleted order ${o.orderNumber} (${o.customerName})`, 'orders');
+                                  toast(`Deleted ${o.orderNumber}`);
+                                }} className="rounded border border-red-200 bg-red-50 p-1.5 text-red-700 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">Order</th><th className="p-3">Channel</th><th className="p-3">Customer</th><th className="p-3">Total</th><th className="p-3">Payment</th><th className="p-3">Status</th><th className="p-3">Invoice</th></tr></thead>
-                  <tbody className="divide-y divide-[#efeae1]">
-                    {activeOrders.map((o) => (
-                      <tr key={o.id}>
-                        <td className="p-3"><strong>{o.orderNumber}</strong><div className="text-[#7a7f84]">{formatDate(o.createdAt)}</div></td>
-                        <td className="p-3"><Badge value={o.orderSource || 'ONLINE'} /></td>
-                        <td className="p-3"><strong>{o.customerName}</strong><div className="text-[#7a7f84]">{o.customerPhone || o.customerEmail}</div></td>
-                        <td className="p-3 font-bold">{formatMoney(o.total, settings.currency)}</td>
-                        <td className="p-3"><select disabled={!can('orders.manage')} value={o.paymentStatus} onChange={async (e) => { const v = e.target.value as Order['paymentStatus']; if (!demoMode) await apiRequest(`/api/orders/${o.id}`, { method: 'PATCH', body: JSON.stringify({ paymentStatus: v }) }); else setLocalOrders((p) => p.map((x) => x.id === o.id ? { ...x, paymentStatus: v } : x)); toast('Updated', 'success'); }} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs disabled:opacity-60">{['PENDING', 'PARTIAL', 'PAID', 'REFUNDED'].map((s) => <option key={s}>{s}</option>)}</select></td>
-                        <td className="p-3"><select disabled={!can('orders.manage')} value={o.status} onChange={async (e) => { const v = e.target.value as Order['status']; if (!demoMode) await apiRequest(`/api/orders/${o.id}`, { method: 'PATCH', body: JSON.stringify({ status: v }) }); else setLocalOrders((p) => p.map((x) => x.id === o.id ? { ...x, status: v } : x)); toast('Updated', 'success'); }} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs disabled:opacity-60">{['PENDING', 'CONFIRMED', 'MANUFACTURING', 'SHIPPED', 'DELIVERED', 'CANCELLED'].map((s) => <option key={s}>{s}</option>)}</select></td>
-                        <td className="p-3"><button onClick={() => setInvoiceOrder(o)} className="inline-flex items-center gap-1 rounded border border-[#e5dfd5] px-2.5 py-1 font-semibold cursor-pointer"><Printer className="h-3.5 w-3.5" /> Invoice</button></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+            );
+          })()}
+
+          {/* BILLING DOCUMENTS & E-WAY BILLS REGISTER */}
+          {view === 'documents' && (() => {
+            const visibleDocs = billingDocs.filter((d) => {
+              const matchType = docTypeFilter === 'all' || d.docType === docTypeFilter;
+              const q = docSearch.trim().toLowerCase();
+              const matchSearch = !q || `${d.docNumber} ${d.customerName} ${d.ewayBillNo} ${d.linkedOrderNumber || ''}`.toLowerCase().includes(q);
+              return matchType && matchSearch;
+            });
+            return (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e5dfd5] bg-white px-5 py-3.5">
+                  <div>
+                    <h3 className="text-sm font-bold flex items-center gap-1.5"><FileText className="h-4 w-4 text-[#926632]" /> Invoices, E-Way Bills & Billing Documents ({visibleDocs.length})</h3>
+                    <p className="text-[11px] text-[#7a7f84]">Generate, modify, duplicate, and print Tax Invoices, E-Way Bills, Proforma Invoices, Delivery Challans, Credit/Debit Notes & Quotations.</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input value={docSearch} onChange={(e) => setDocSearch(e.target.value)} placeholder="Search doc #, EWB #, customer..." className="h-8 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 text-xs" />
+                    <select value={docTypeFilter} onChange={(e) => setDocTypeFilter(e.target.value)} className="h-8 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-2.5 text-xs font-semibold">
+                      <option value="all">All Types</option>
+                      {ALL_DOC_TYPES.map((t) => <option key={t} value={t}>{DOC_TYPE_META[t].label}</option>)}
+                    </select>
+                    <button onClick={() => setView('invoice-designer')} className="h-8 rounded-lg border border-[#e5dfd5] px-3 text-xs font-semibold hover:bg-[#faf8f4] cursor-pointer">Design Template</button>
+                  </div>
+                </div>
+                <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">Doc # / Date</th><th className="p-3">Type</th><th className="p-3">Customer / GSTIN</th><th className="p-3">E-Way / Vehicle</th><th className="p-3">Total</th><th className="p-3">Status</th><th className="p-3">Actions</th></tr></thead>
+                    <tbody className="divide-y divide-[#efeae1]">
+                      {visibleDocs.map((d) => (
+                        <tr key={d.id}>
+                          <td className="p-3"><strong className="font-mono">{d.docNumber}</strong><div className="text-[#7a7f84]">{formatDate(d.docDate)}</div></td>
+                          <td className="p-3"><span className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${DOC_TYPE_META[d.docType].badgeCls}`}>{DOC_TYPE_META[d.docType].shortLabel}</span></td>
+                          <td className="p-3"><strong>{d.customerName || '—'}</strong>{d.customerGstin && <div className="font-mono text-[10px] text-[#926632]">GST: {d.customerGstin}</div>}</td>
+                          <td className="p-3 font-mono text-[11px]">{d.ewayBillNo || '—'}{d.vehicleNo && <div className="text-[#7a7f84]">{d.vehicleNo}</div>}</td>
+                          <td className="p-3 font-bold">{formatMoney(d.total, settings.currency)}</td>
+                          <td className="p-3"><Badge value={d.status} /></td>
+                          <td className="p-3">
+                            <div className="flex gap-1.5">
+                              <button title="Edit / Print" onClick={() => setActiveDoc(d)} className="inline-flex items-center gap-1 rounded border border-[#e5dfd5] px-2.5 py-1 font-semibold hover:bg-[#faf8f4] cursor-pointer"><Printer className="h-3.5 w-3.5" /> Open</button>
+                              <button title="Duplicate as new" onClick={() => setActiveDoc({ ...d, id: `doc-${Date.now()}`, docNumber: generateDocNumber(d.docType), status: 'DRAFT', createdAt: new Date().toISOString() })} className="rounded border border-[#e5dfd5] p-1.5 hover:bg-[#faf8f4] cursor-pointer"><Copy className="h-3.5 w-3.5" /></button>
+                              <button title="Delete document" onClick={async () => {
+                                if (!confirm(`Delete ${d.docNumber}?`)) return;
+                                if (!demoMode) await apiRequest(`/api/store/documents/${d.id}`, { method: 'DELETE' }).catch(() => {});
+                                setBillingDocs((prev) => prev.filter((x) => x.id !== d.id));
+                                logActivity(`Deleted ${d.docType} ${d.docNumber}`, 'billing');
+                                toast('Document removed');
+                              }} className="rounded border border-red-200 bg-red-50 p-1.5 text-red-700 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                      {visibleDocs.length === 0 && (
+                        <tr><td colSpan={7} className="p-8 text-center text-[#7a7f84]">No saved documents yet. Open any order → <strong>Invoice / E-Way</strong> or click <strong>+ New Document / E-Way</strong>.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
+
+          {view === 'invoice-designer' && (can('settings.manage') || can('orders.manage')) && <InvoiceDesignerPanel />}
 
           {/* VENDOR PAYOUT SUMMARY */}
           {view === 'payouts' && isVendor && (
@@ -1490,12 +1731,61 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
             </form>
           )}
 
-          {view === 'audit-logs' && can('audit.view') && (
-            <div className="rounded-xl border border-[#e5dfd5] bg-white p-5 space-y-2 text-xs">
-              <div className="flex items-center gap-2 font-bold text-sm mb-2"><History className="h-4 w-4 text-[#926632]" /> Activity & Audit Log</div>
-              {auditLogs.map((l) => <div key={l.id} className="border-b border-[#efeae1] pb-2"><strong>{l.actor}</strong>: {l.action}<div className="text-[10px] text-[#7a7f84]">{formatDate(l.createdAt)} • {l.category}</div></div>)}
-            </div>
-          )}
+          {view === 'audit-logs' && can('audit.view') && (() => {
+            const now = Date.now();
+            const startOfToday = new Date(); startOfToday.setHours(0, 0, 0, 0);
+            const startOfYesterday = startOfToday.getTime() - 86400000;
+            const filteredLogs = auditLogs.filter((l) => {
+              const ts = new Date(l.createdAt).getTime();
+              if (logRange === 'today' && ts < startOfToday.getTime()) return false;
+              if (logRange === 'yesterday' && (ts < startOfYesterday || ts >= startOfToday.getTime())) return false;
+              if (logRange === '7d' && ts < now - 7 * 86400000) return false;
+              if (logRange === '30d' && ts < now - 30 * 86400000) return false;
+              if (logCategoryFilter !== 'all' && l.category !== logCategoryFilter) return false;
+              const q = logSearch.trim().toLowerCase();
+              return !q || `${l.actor} ${l.action} ${l.category}`.toLowerCase().includes(q);
+            });
+            const categoriesInLogs = Array.from(new Set(auditLogs.map((l) => l.category)));
+            return (
+              <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5dfd5] px-5 py-3.5">
+                  <div>
+                    <h3 className="flex items-center gap-2 text-sm font-bold"><History className="h-4 w-4 text-[#926632]" /> Activity & Audit Logs ({filteredLogs.length})</h3>
+                    <p className="text-[11px] font-medium text-[#2e6b4f]">Minimum 30-day retention active (persisted with 45-day rolling buffer, up to 500 entries).</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input value={logSearch} onChange={(e) => setLogSearch(e.target.value)} placeholder="Search actor or action..." className="h-8 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 text-xs" />
+                    <select value={logRange} onChange={(e) => setLogRange(e.target.value as typeof logRange)} className="h-8 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-2.5 text-xs font-semibold">
+                      <option value="all">All (30+ Days)</option>
+                      <option value="today">Today</option>
+                      <option value="yesterday">Yesterday</option>
+                      <option value="7d">Last 7 Days</option>
+                      <option value="30d">Last 30 Days</option>
+                    </select>
+                    <select value={logCategoryFilter} onChange={(e) => setLogCategoryFilter(e.target.value)} className="h-8 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-2.5 text-xs">
+                      <option value="all">All Categories</option>
+                      {categoriesInLogs.map((c) => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                    <button onClick={() => exportCsv(filteredLogs, [{ label: 'Timestamp', get: (x) => formatDateTime(x.createdAt) }, { label: 'Actor', get: (x) => x.actor }, { label: 'Category', get: (x) => x.category }, { label: 'Action', get: (x) => x.action }], 'aditya-decor-audit-logs.csv')} className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#e5dfd5] px-3 text-xs font-semibold cursor-pointer"><Download className="h-3.5 w-3.5" /> CSV</button>
+                  </div>
+                </div>
+                <div className="divide-y divide-[#efeae1] text-xs">
+                  {filteredLogs.map((l) => (
+                    <div key={l.id} className="flex flex-wrap items-start justify-between gap-2 px-5 py-3 hover:bg-[#faf8f4]">
+                      <div>
+                        <strong>{l.actor}</strong>: <span>{l.action}</span>
+                        <div className="mt-0.5 text-[10px] text-[#7a7f84]">{formatDateTime(l.createdAt)}</div>
+                      </div>
+                      <span className="rounded-full bg-[#f5ecdf] px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#926632]">{l.category}</span>
+                    </div>
+                  ))}
+                  {filteredLogs.length === 0 && (
+                    <div className="p-8 text-center text-[#7a7f84]">No audit logs match this date range or filter.</div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
           {view === 'my-profile' && (
             <form onSubmit={changeOwnPassword} className="max-w-md rounded-xl border border-[#e5dfd5] bg-white p-5 space-y-3 text-xs">
@@ -1618,11 +1908,13 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
       )}
 
       <OfflineOrderModal
+        key={editingOrder ? `edit-${editingOrder.id}` : 'new-order'}
         open={showOfflineOrder}
+        initialOrder={editingOrder}
         products={allProducts}
         customers={customerList}
         settings={settings}
-        onClose={() => setShowOfflineOrder(false)}
+        onClose={() => { setShowOfflineOrder(false); setEditingOrder(null); }}
         onCreate={handleCreateOfflineOrder}
       />
 
@@ -1667,16 +1959,95 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
         </div>
       )}
 
-      {invoiceOrder && (
+      {editingInvItem && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-4">
-          <div className="w-full max-w-2xl rounded-2xl bg-white p-7 shadow-2xl">
-            <div className="flex justify-between border-b-2 border-[#141618] pb-4"><div><h2 className="font-display text-2xl font-bold">{settings.storeName}</h2><p className="text-xs text-[#7a7f84]">{settings.address}</p></div><div className="text-right text-xs"><strong>TAX INVOICE</strong><p>{invoiceOrder.orderNumber}</p><p>{formatDate(invoiceOrder.createdAt)}</p></div></div>
-            <div className="my-4 text-xs flex flex-wrap justify-between gap-2"><div><strong>Billed to:</strong> {invoiceOrder.customerName} • {invoiceOrder.shippingAddress}</div><div><strong>Channel:</strong> {invoiceOrder.orderSource || 'ONLINE'}</div></div>
-            <table className="w-full text-xs"><thead><tr className="border-b border-[#e5dfd5] text-left"><th className="py-2">Item</th><th className="py-2">Qty</th><th className="py-2 text-right">Amount</th></tr></thead><tbody>{invoiceOrder.items.map((it, i) => <tr key={i} className="border-b border-[#efeae1]"><td className="py-2">{it.name} ({it.color})</td><td className="py-2">{it.qty}</td><td className="py-2 text-right">{formatMoney(it.unitPrice * it.qty, settings.currency)}</td></tr>)}</tbody></table>
-            <div className="mt-4 ml-auto max-w-xs space-y-1 text-xs"><div className="flex justify-between"><span>Subtotal</span><span>{formatMoney(invoiceOrder.subtotal, settings.currency)}</span></div><div className="flex justify-between"><span>Discount</span><span>−{formatMoney(invoiceOrder.discount, settings.currency)}</span></div><div className="flex justify-between"><span>Tax</span><span>{formatMoney(invoiceOrder.tax, settings.currency)}</span></div><div className="flex justify-between border-t border-[#141618] pt-2 text-sm font-bold"><span>Total</span><span>{formatMoney(invoiceOrder.total, settings.currency)}</span></div></div>
-            <div className="mt-6 flex justify-end gap-2 no-print"><button onClick={() => setInvoiceOrder(null)} className="rounded-lg border border-[#e5dfd5] px-4 py-2 text-xs font-semibold">Close</button><button onClick={() => window.print()} className="rounded-lg bg-[#141618] px-4 py-2 text-xs font-semibold text-white">Print Invoice</button></div>
-          </div>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!editingInvItem.name.trim() || !editingInvItem.sku.trim()) return toast('Name & SKU required.', 'error');
+              const payload = {
+                sku: editingInvItem.sku.trim(),
+                name: editingInvItem.name.trim(),
+                categoryId: editingInvItem.categoryId,
+                vendorId: isVendor ? user.vendorId : (activeVendors[0]?.id || null),
+                size: editingInvItem.size || '20 ft',
+                dimensions: editingInvItem.size || '20 ft',
+                material: 'Insulated Architectural Steel',
+                mrp: Math.round(editingInvItem.price * 1.15),
+                price: Number(editingInvItem.price || 0),
+                costPrice: Number(editingInvItem.costPrice || 0),
+                stock: Math.max(0, Number(editingInvItem.stock || 0)),
+                lowStockThreshold: Math.max(0, Number(editingInvItem.lowStockThreshold || 2)),
+                status: editingInvItem.status,
+                featured: false,
+                badge: editingInvItem.id ? '' : 'New Stock',
+                leadTime: '14–18 days',
+                warranty: '10 Years Structural',
+                image: '/assets/home-container.jpg',
+                colors: [{ name: 'Matte Charcoal', hex: '#282c30' }],
+                addons: [],
+                description: 'Managed via Inventory console.',
+                highlights: ['Factory inspected']
+              };
+              try {
+                if (!demoMode) {
+                  if (editingInvItem.id) await apiRequest(`/api/products/${editingInvItem.id}`, { method: 'PATCH', body: JSON.stringify({ name: payload.name, sku: payload.sku, categoryId: payload.categoryId, size: payload.size, price: payload.price, costPrice: payload.costPrice, stock: payload.stock, lowStockThreshold: payload.lowStockThreshold, status: payload.status }) });
+                  else await apiRequest('/api/products', { method: 'POST', body: JSON.stringify(payload) });
+                  await loadApiData();
+                } else {
+                  if (editingInvItem.id) {
+                    setLocalProducts((prev) => prev.map((x) => x.id === editingInvItem.id ? { ...x, name: payload.name, sku: payload.sku, categoryId: payload.categoryId, size: payload.size, price: payload.price, costPrice: payload.costPrice, stock: payload.stock, lowStockThreshold: payload.lowStockThreshold, status: payload.status } : x));
+                  } else {
+                    setLocalProducts((prev) => [{ ...payload, id: `prd-${Date.now()}`, rating: 4.8, reviewsCount: 0 }, ...prev]);
+                  }
+                }
+                logActivity(`${editingInvItem.id ? 'Updated' : 'Added'} inventory item ${payload.name} (Qty: ${payload.stock})`, 'inventory');
+                toast(editingInvItem.id ? 'Inventory item updated!' : 'Inventory item added!', 'success');
+                setEditingInvItem(null);
+              } catch (err: any) { toast(err.message, 'error'); }
+            }}
+            className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl space-y-3 text-xs"
+          >
+            <h3 className="font-display text-2xl font-bold">{editingInvItem.id ? 'Edit Inventory Item' : 'Add Inventory Item'}</h3>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="block sm:col-span-2"><span className="font-bold text-[#7a7f84]">Item / Product Name *</span><input required value={editingInvItem.name} onChange={(e) => setEditingInvItem({ ...editingInvItem, name: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+              <label className="block"><span className="font-bold text-[#7a7f84]">SKU *</span><input required value={editingInvItem.sku} onChange={(e) => setEditingInvItem({ ...editingInvItem, sku: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 font-mono" /></label>
+              <label className="block"><span className="font-bold text-[#7a7f84]">Category</span><select value={editingInvItem.categoryId} onChange={(e) => setEditingInvItem({ ...editingInvItem, categoryId: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2">{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+              <label className="block"><span className="font-bold text-[#7a7f84]">Stock Qty *</span><input required type="number" min={0} value={editingInvItem.stock} onChange={(e) => setEditingInvItem({ ...editingInvItem, stock: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 font-bold" /></label>
+              <label className="block"><span className="font-bold text-[#7a7f84]">Low Stock Alert</span><input type="number" min={0} value={editingInvItem.lowStockThreshold} onChange={(e) => setEditingInvItem({ ...editingInvItem, lowStockThreshold: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+              <label className="block"><span className="font-bold text-[#7a7f84]">Selling Price</span><input type="number" min={0} value={editingInvItem.price} onChange={(e) => setEditingInvItem({ ...editingInvItem, price: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+              <label className="block"><span className="font-bold text-[#7a7f84]">Cost Price</span><input type="number" min={0} value={editingInvItem.costPrice} onChange={(e) => setEditingInvItem({ ...editingInvItem, costPrice: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+              <label className="block"><span className="font-bold text-[#7a7f84]">Size</span><input value={editingInvItem.size} onChange={(e) => setEditingInvItem({ ...editingInvItem, size: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+              <label className="block"><span className="font-bold text-[#7a7f84]">Status</span><select value={editingInvItem.status} onChange={(e) => setEditingInvItem({ ...editingInvItem, status: e.target.value as Product['status'] })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2"><option value="ACTIVE">ACTIVE</option><option value="DRAFT">DRAFT</option><option value="OUT_OF_STOCK">OUT_OF_STOCK</option></select></label>
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setEditingInvItem(null)} className="rounded-lg border border-[#e5dfd5] px-4 py-2 font-semibold cursor-pointer">Cancel</button>
+              <button type="submit" className="rounded-lg bg-[#b8864b] px-4 py-2 font-semibold text-white cursor-pointer">{editingInvItem.id ? 'Save Changes' : 'Add Item'}</button>
+            </div>
+          </form>
         </div>
+      )}
+
+      {activeDoc && (
+        <DocumentModal
+          key={activeDoc.id}
+          doc={activeDoc}
+          template={invoiceTemplate}
+          currency={settings.currency}
+          onClose={() => setActiveDoc(null)}
+          onSave={async (saved) => {
+            if (!demoMode) {
+              await apiRequest('/api/store/documents', { method: 'POST', body: JSON.stringify(saved) }).catch(() => {});
+            }
+            setBillingDocs((prev) => {
+              const exists = prev.some((x) => x.id === saved.id || x.docNumber === saved.docNumber);
+              return exists ? prev.map((x) => (x.id === saved.id || x.docNumber === saved.docNumber ? saved : x)) : [saved, ...prev];
+            });
+            logActivity(`Saved ${DOC_TYPE_META[saved.docType].label} ${saved.docNumber} (${saved.customerName || 'Customer'})`, 'billing');
+            toast(`${DOC_TYPE_META[saved.docType].label} ${saved.docNumber} saved!`, 'success');
+            setActiveDoc(saved);
+          }}
+        />
       )}
     </div>
   );

@@ -9,14 +9,19 @@ analyticsRouter.get('/overview', requireAuth, requireRole('ADMIN', 'VENDOR'), as
   const prodWhere = isVendor ? { vendorId: req.user!.vendorId } : {};
   const ordWhere = isVendor ? { items: { some: { product: { vendorId: req.user!.vendorId } } } } : {};
 
+  const thirtyFiveDaysAgo = new Date(Date.now() - 35 * 86400000);
   const [products, orders, vendorsCount, usersCount, openQuotesCount, pendingReviewsCount, auditLogs] = await Promise.all([
     prisma.product.findMany({ where: prodWhere }),
-    prisma.order.findMany({ where: ordWhere, orderBy: { createdAt: 'desc' }, take: 50 }),
+    prisma.order.findMany({ where: ordWhere, orderBy: { createdAt: 'desc' }, take: 200 }),
     prisma.vendor.count(),
     prisma.user.count(),
     prisma.quote.count({ where: { status: 'NEW' } }),
     prisma.review.count({ where: { status: 'PENDING' } }),
-    isVendor ? Promise.resolve([]) : prisma.auditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 25 })
+    isVendor ? Promise.resolve([]) : prisma.auditLog.findMany({
+      where: { createdAt: { gte: thirtyFiveDaysAgo } },
+      orderBy: { createdAt: 'desc' },
+      take: 500
+    })
   ]);
 
   const validOrders = orders.filter((o) => o.status !== 'CANCELLED');

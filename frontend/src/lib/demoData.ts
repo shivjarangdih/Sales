@@ -203,7 +203,13 @@ export const DEMO_REVIEWS: Review[] = [
 ];
 
 export const DEMO_LOGS: AuditLog[] = [
-  { id: 'log-1', actor: 'Shiv Admin', action: 'Initialized Aditya Decor MySQL preview workspace', category: 'system', createdAt: new Date().toISOString() }
+  { id: 'log-1', actor: 'Shiv Admin', action: 'Updated Contact / Reach Us follow-up and role matrix', category: 'roles', createdAt: new Date(Date.now() - 2 * 3600000).toISOString() },
+  { id: 'log-2', actor: 'Neha Telecaller', action: 'Followed up inquiry from Vikash Gupta (20ft Garden Studio)', category: 'contacts', createdAt: new Date(Date.now() - 1 * 86400000 - 3 * 3600000).toISOString() },
+  { id: 'log-3', actor: 'Aarav Designer', action: 'Updated Website Designer Studio brand theme & header menus', category: 'design', createdAt: new Date(Date.now() - 1 * 86400000 - 6 * 3600000).toISOString() },
+  { id: 'log-4', actor: 'Rohan Manager', action: 'Adjusted stock qty (+5) for Veranda Sage Garden Studio', category: 'inventory', createdAt: new Date(Date.now() - 3 * 86400000).toISOString() },
+  { id: 'log-5', actor: 'Kavita Supervisor', action: 'Verified dispatch readiness for order ORD-2026-4082', category: 'orders', createdAt: new Date(Date.now() - 7 * 86400000).toISOString() },
+  { id: 'log-6', actor: 'Rajesh Kulkarni', action: 'Submitted supply quote VQ-2026-101 for Nexus Acoustic Office Pod', category: 'quotes', createdAt: new Date(Date.now() - 12 * 86400000).toISOString() },
+  { id: 'log-7', actor: 'Shiv Admin', action: 'Created offline order ORD-2026-4081 for Arjun Malhotra (Apex Malls)', category: 'orders', createdAt: new Date(Date.now() - 24 * 86400000).toISOString() }
 ];
 
 export const DEMO_PAGE_CONTENT: PageContent = {

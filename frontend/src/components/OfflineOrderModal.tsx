@@ -21,6 +21,7 @@ interface LineItem {
 
 export default function OfflineOrderModal({
   open,
+  initialOrder,
   products,
   customers,
   settings,
@@ -28,16 +29,19 @@ export default function OfflineOrderModal({
   onCreate
 }: {
   open: boolean;
+  initialOrder?: Order | null;
   products: Product[];
   customers: User[];
   settings: StoreSetting;
   onClose: () => void;
   onCreate: (payload: {
+    id?: string;
     userId: string | null;
     saveCustomer: boolean;
     customerName: string;
     customerEmail: string;
     customerPhone: string;
+    customerGstin: string;
     customerCity: string;
     shippingAddress: string;
     orderSource: OrderSource;
@@ -56,29 +60,36 @@ export default function OfflineOrderModal({
   }) => Promise<void>;
 }) {
   const defaultProd = products[0];
-  const [customerMode, setCustomerMode] = useState<'existing' | 'new'>('new');
-  const [selectedUserId, setSelectedUserId] = useState('');
-  const [saveCustomer, setSaveCustomer] = useState(true);
-  const [customerName, setCustomerName] = useState('');
-  const [customerEmail, setCustomerEmail] = useState('');
-  const [customerPhone, setCustomerPhone] = useState('');
+  const [customerMode, setCustomerMode] = useState<'existing' | 'new'>(initialOrder?.userId ? 'existing' : 'new');
+  const [selectedUserId, setSelectedUserId] = useState(initialOrder?.userId || '');
+  const [saveCustomer, setSaveCustomer] = useState(!initialOrder);
+  const [customerName, setCustomerName] = useState(initialOrder?.customerName || '');
+  const [customerEmail, setCustomerEmail] = useState(initialOrder?.customerEmail || '');
+  const [customerPhone, setCustomerPhone] = useState(initialOrder?.customerPhone || '');
+  const [customerGstin, setCustomerGstin] = useState(initialOrder?.customerGstin || '');
   const [customerCity, setCustomerCity] = useState('');
-  const [shippingAddress, setShippingAddress] = useState('');
-  const [orderSource, setOrderSource] = useState<OrderSource>('OFFLINE_STORE');
-  const [paymentMethod, setPaymentMethod] = useState('Cash');
-  const [paymentStatus, setPaymentStatus] = useState<Order['paymentStatus']>('PAID');
-  const [status, setStatus] = useState<Order['status']>('CONFIRMED');
-  const [discount, setDiscount] = useState(0);
-  const [shipping, setShipping] = useState(0);
-  const [taxRate, setTaxRate] = useState(Number(settings.taxRate ?? 18));
-  const [couponCode, setCouponCode] = useState('');
-  const [notes, setNotes] = useState('');
+  const [shippingAddress, setShippingAddress] = useState(initialOrder?.shippingAddress || '');
+  const [orderSource, setOrderSource] = useState<OrderSource>(initialOrder?.orderSource || 'OFFLINE_STORE');
+  const [paymentMethod, setPaymentMethod] = useState(initialOrder?.paymentMethod || 'Cash');
+  const [paymentStatus, setPaymentStatus] = useState<Order['paymentStatus']>(initialOrder?.paymentStatus || 'PAID');
+  const [status, setStatus] = useState<Order['status']>(initialOrder?.status || 'CONFIRMED');
+  const [discount, setDiscount] = useState(initialOrder?.discount || 0);
+  const [shipping, setShipping] = useState(initialOrder?.shipping || 0);
+  const [taxRate, setTaxRate] = useState(
+    initialOrder && initialOrder.subtotal > initialOrder.discount
+      ? Math.round((initialOrder.tax / Math.max(1, initialOrder.subtotal - initialOrder.discount)) * 100)
+      : Number(settings.taxRate ?? 18)
+  );
+  const [couponCode, setCouponCode] = useState(initialOrder?.couponCode || '');
+  const [notes, setNotes] = useState(initialOrder?.notes || '');
   const [busy, setBusy] = useState(false);
 
   const [lines, setLines] = useState<LineItem[]>(() =>
-    defaultProd
-      ? [{ productId: defaultProd.id, color: defaultProd.colors?.[0]?.name || 'Standard', unitPrice: defaultProd.price, qty: 1 }]
-      : []
+    initialOrder?.items?.length
+      ? initialOrder.items.map((it) => ({ productId: it.productId, color: it.color || 'Standard', unitPrice: it.unitPrice, qty: it.qty }))
+      : defaultProd
+        ? [{ productId: defaultProd.id, color: defaultProd.colors?.[0]?.name || 'Standard', unitPrice: defaultProd.price, qty: 1 }]
+        : []
   );
 
   const subtotal = useMemo(
@@ -144,11 +155,13 @@ export default function OfflineOrderModal({
         };
       });
       await onCreate({
+        id: initialOrder?.id,
         userId: customerMode === 'existing' ? (selectedUserId || null) : null,
-        saveCustomer: customerMode === 'new' && saveCustomer,
+        saveCustomer: !initialOrder && customerMode === 'new' && saveCustomer,
         customerName: customerName.trim(),
         customerEmail: customerEmail.trim(),
         customerPhone: customerPhone.trim(),
+        customerGstin: customerGstin.trim().toUpperCase(),
         customerCity: customerCity.trim(),
         shippingAddress: shippingAddress.trim(),
         orderSource,
@@ -176,8 +189,8 @@ export default function OfflineOrderModal({
       <form onSubmit={handleSubmit} className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl space-y-4 text-xs">
         <div className="flex items-center justify-between border-b border-[#e5dfd5] pb-3">
           <div>
-            <h3 className="font-display text-2xl font-bold">Add Offline / Manual Order</h3>
-            <p className="text-[#7a7f84]">Log orders received at showroom, phone call, WhatsApp, referral, or other channels.</p>
+            <h3 className="font-display text-2xl font-bold">{initialOrder ? `Edit Order (${initialOrder.orderNumber})` : 'Add Offline / Manual Order'}</h3>
+            <p className="text-[#7a7f84]">{initialOrder ? 'Modify customer details, GSTIN, channel, items, payment or status.' : 'Log orders received at showroom, phone call, WhatsApp, referral, or other channels.'}</p>
           </div>
           <button type="button" onClick={onClose} className="grid h-8 w-8 place-items-center rounded-full border border-[#e5dfd5] cursor-pointer"><X className="h-4 w-4" /></button>
         </div>
@@ -225,7 +238,8 @@ export default function OfflineOrderModal({
             <input required placeholder="Customer Full Name *" value={customerName} onChange={(e) => setCustomerName(e.target.value)} className="rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" />
             <input required placeholder="Phone Number *" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} className="rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" />
             <input type="email" placeholder="Email (optional for offline)" value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} className="rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" />
-            <input placeholder="City" value={customerCity} onChange={(e) => setCustomerCity(e.target.value)} className="rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" />
+            <input placeholder="Customer GSTIN (optional)" value={customerGstin} onChange={(e) => setCustomerGstin(e.target.value.toUpperCase())} className="rounded-lg border border-[#e5dfd5] bg-white px-3 py-2 font-mono uppercase" />
+            <input placeholder="City" value={customerCity} onChange={(e) => setCustomerCity(e.target.value)} className="rounded-lg border border-[#e5dfd5] bg-white px-3 py-2 sm:col-span-2" />
           </div>
           <input required placeholder="Delivery / Site Address *" value={shippingAddress} onChange={(e) => setShippingAddress(e.target.value)} className="w-full rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" />
 
@@ -295,7 +309,7 @@ export default function OfflineOrderModal({
         <div className="flex justify-end gap-2 border-t border-[#e5dfd5] pt-3">
           <button type="button" onClick={onClose} className="rounded-lg border border-[#e5dfd5] px-4 py-2 font-semibold cursor-pointer">Cancel</button>
           <button disabled={busy} type="submit" className="rounded-lg bg-[#b8864b] px-5 py-2 font-semibold text-white hover:bg-[#926632] disabled:opacity-50 cursor-pointer">
-            {busy ? 'Creating...' : 'Create Order'}
+            {busy ? 'Saving...' : initialOrder ? 'Save Order Changes' : 'Create Order'}
           </button>
         </div>
       </form>

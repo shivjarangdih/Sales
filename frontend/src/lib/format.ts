@@ -25,6 +25,16 @@ export function formatDate(iso?: string | null): string {
   return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
+export function formatDateTime(iso?: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('en-IN', {
+    day: '2-digit', month: 'short', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', hour12: true
+  });
+}
+
 export function getEffectivePrice(product: Product, categories: Category[], settings: StoreSetting) {
   const basePrice = Number(product.price || 0);
   const cat = categories.find((c) => c.id === product.categoryId);
