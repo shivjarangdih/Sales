@@ -52,6 +52,7 @@ ordersRouter.post('/manual', requireAuth, requireRole('ADMIN', 'MANAGER', 'SUPER
     customerName: z.string().min(2).max(120),
     customerEmail: z.string().email().optional().or(z.literal('')),
     customerPhone: z.string().min(5).max(40),
+    customerGstin: z.string().max(32).optional().default(''),
     shippingAddress: z.string().min(4).max(600),
     orderSource: z.enum(['ONLINE', 'OFFLINE_STORE', 'PHONE_CALL', 'WHATSAPP', 'REFERRAL', 'OTHER']).default('OFFLINE_STORE'),
     paymentMethod: z.string().default('Cash'),
@@ -115,6 +116,7 @@ ordersRouter.post('/manual', requireAuth, requireRole('ADMIN', 'MANAGER', 'SUPER
           customerName: d.customerName.trim(),
           customerEmail: email,
           customerPhone: d.customerPhone.trim(),
+          customerGstin: (d.customerGstin || '').trim().toUpperCase(),
           shippingAddress: d.shippingAddress.trim(),
           orderSource: d.orderSource,
           subtotal, discount, couponCode: (d.couponCode || '').toUpperCase(), tax, shipping, total,
@@ -263,8 +265,20 @@ ordersRouter.post('/', optionalAuth, async (req, res) => {
 
 ordersRouter.patch('/:id', requireAuth, requireRole('ADMIN', 'MANAGER', 'SUPERVISOR', 'VENDOR'), async (req, res) => {
   const schema = z.object({
+    customerName: z.string().min(2).max(120).optional(),
+    customerEmail: z.string().optional(),
+    customerPhone: z.string().optional(),
+    customerGstin: z.string().max(32).optional(),
+    shippingAddress: z.string().optional(),
+    orderSource: z.enum(['ONLINE', 'OFFLINE_STORE', 'PHONE_CALL', 'WHATSAPP', 'REFERRAL', 'OTHER']).optional(),
+    paymentMethod: z.string().optional(),
     status: z.enum(['PENDING', 'CONFIRMED', 'MANUFACTURING', 'SHIPPED', 'DELIVERED', 'CANCELLED']).optional(),
     paymentStatus: z.enum(['PENDING', 'PARTIAL', 'PAID', 'REFUNDED']).optional(),
+    discount: z.number().min(0).optional(),
+    shipping: z.number().min(0).optional(),
+    tax: z.number().min(0).optional(),
+    subtotal: z.number().min(0).optional(),
+    total: z.number().min(0).optional(),
     notes: z.string().optional()
   });
   const parsed = schema.safeParse(req.body);
@@ -276,4 +290,23 @@ ordersRouter.patch('/:id', requireAuth, requireRole('ADMIN', 'MANAGER', 'SUPERVI
   });
   await logAudit({ userId: req.user!.id, actor: req.user!.name, action: `Updated order ${updated.orderNumber}`, category: 'orders' });
   res.json(serialize(updated));
+});
+
+ordersRouter.delete('/:id', requireAuth, requireRole('ADMIN', 'MANAGER'), async (req, res) => {
+  const id = String(req.params.id);
+  const existing = await prisma.order.findUnique({ where: { id }, include: { items: true } });
+  if (!existing) { res.status(404).json({ error: 'Order not found.' }); return; }
+  await prisma.$transaction(async (tx) => {
+    if (existing.status !== 'CANCELLED') {
+      for (const it of existing.items) {
+        await tx.product.update({
+          where: { id: it.productId },
+          data: { stock: { increment: it.qty } }
+        }).catch(() => {});
+      }
+    }
+    await tx.order.delete({ where: { id } });
+  });
+  await logAudit({ userId: req.user!.id, actor: req.user!.name, action: `Deleted order ${existing.orderNumber}`, category: 'orders' });
+  res.status(204).send();
 });

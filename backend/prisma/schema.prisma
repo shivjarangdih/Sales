@@ -243,6 +243,7 @@ model Order {
   customerName    String        @db.VarChar(120)
   customerEmail   String        @db.VarChar(180)
   customerPhone   String        @default("") @db.VarChar(40)
+  customerGstin   String        @default("") @db.VarChar(32)
   shippingAddress String        @db.Text
   subtotal        Decimal       @db.Decimal(14, 2)
   discount        Decimal       @default(0.00) @db.Decimal(14, 2)
@@ -424,4 +425,23 @@ model RolePermission {
   updatedAt       DateTime @updatedAt
 
   @@map("role_permissions")
+}
+
+model BillingDocument {
+  id                String   @id @default(cuid())
+  docNumber         String   @unique @db.VarChar(60)
+  docType           String   @default("TAX_INVOICE") @db.VarChar(40)
+  linkedOrderId     String?  @db.VarChar(64)
+  linkedOrderNumber String   @default("") @db.VarChar(40)
+  docDate           String   @db.VarChar(20)
+  customerName      String   @db.VarChar(120)
+  customerGstin     String   @default("") @db.VarChar(32)
+  dataJson          Json
+  total             Decimal  @default(0.00) @db.Decimal(14, 2)
+  status            String   @default("ISSUED") @db.VarChar(30)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([docType])
+  @@map("billing_documents")
 }

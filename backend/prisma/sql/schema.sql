@@ -151,6 +151,7 @@ CREATE TABLE IF NOT EXISTS `orders` (
   `customerName` VARCHAR(120) NOT NULL,
   `customerEmail` VARCHAR(180) NOT NULL,
   `customerPhone` VARCHAR(40) NOT NULL DEFAULT '',
+  `customerGstin` VARCHAR(32) NOT NULL DEFAULT '',
   `shippingAddress` TEXT NOT NULL,
   `subtotal` DECIMAL(14,2) NOT NULL,
   `discount` DECIMAL(14,2) NOT NULL DEFAULT 0.00,
@@ -325,4 +326,23 @@ CREATE TABLE IF NOT EXISTS `role_permissions` (
   `updatedBy` VARCHAR(120) NOT NULL DEFAULT 'System',
   `updatedAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   PRIMARY KEY (`role`)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS `billing_documents` (
+  `id` VARCHAR(64) NOT NULL,
+  `docNumber` VARCHAR(60) NOT NULL,
+  `docType` VARCHAR(40) NOT NULL DEFAULT 'TAX_INVOICE',
+  `linkedOrderId` VARCHAR(64) NULL,
+  `linkedOrderNumber` VARCHAR(40) NOT NULL DEFAULT '',
+  `docDate` VARCHAR(20) NOT NULL,
+  `customerName` VARCHAR(120) NOT NULL,
+  `customerGstin` VARCHAR(32) NOT NULL DEFAULT '',
+  `dataJson` JSON NOT NULL,
+  `total` DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+  `status` VARCHAR(30) NOT NULL DEFAULT 'ISSUED',
+  `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updatedAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `billing_documents_docNumber_key` (`docNumber`),
+  KEY `billing_documents_docType_idx` (`docType`)
 ) ENGINE=InnoDB;

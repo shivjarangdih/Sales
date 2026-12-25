@@ -151,3 +151,62 @@ storeRouter.delete('/categories/:id', requireAuth, requireRole('ADMIN'), async (
   await logAudit({ userId: req.user!.id, actor: req.user!.name, action: `Deleted category ${String(req.params.id)}`, category: 'categories' });
   res.status(204).send();
 });
+
+storeRouter.get('/invoice-template', requireAuth, async (_req, res) => {
+  const row = await prisma.pageContent.findUnique({ where: { id: 'invoice_template' } });
+  res.json(row ? row.contentJson : null);
+});
+
+storeRouter.put('/invoice-template', requireAuth, requireRole('ADMIN', 'MANAGER'), async (req, res) => {
+  const updated = await prisma.pageContent.upsert({
+    where: { id: 'invoice_template' },
+    update: { contentJson: req.body, updatedBy: req.user!.name },
+    create: { id: 'invoice_template', contentJson: req.body, updatedBy: req.user!.name }
+  });
+  await logAudit({ userId: req.user!.id, actor: req.user!.name, action: 'Updated invoice & E-Way Bill template', category: 'billing' });
+  res.json(updated.contentJson);
+});
+
+storeRouter.get('/documents', requireAuth, requireRole('ADMIN', 'MANAGER', 'SUPERVISOR', 'TELECALLER'), async (_req, res) => {
+  const list = await prisma.billingDocument.findMany({ orderBy: { createdAt: 'desc' } });
+  res.json(list.map((d) => ({ ...(d.dataJson as any), id: d.id, total: Number(d.total), status: d.status })));
+});
+
+storeRouter.post('/documents', requireAuth, requireRole('ADMIN', 'MANAGER', 'SUPERVISOR', 'TELECALLER'), async (req, res) => {
+  const d = req.body;
+  const saved = await prisma.billingDocument.upsert({
+    where: { docNumber: String(d.docNumber) },
+    update: {
+      docType: String(d.docType || 'TAX_INVOICE'),
+      linkedOrderId: d.linkedOrderId || null,
+      linkedOrderNumber: String(d.linkedOrderNumber || ''),
+      docDate: String(d.docDate || new Date().toISOString().slice(0, 10)),
+      customerName: String(d.customerName || 'Customer'),
+      customerGstin: String(d.customerGstin || ''),
+      dataJson: d,
+      total: Number(d.total || 0),
+      status: String(d.status || 'ISSUED')
+    },
+    create: {
+      docNumber: String(d.docNumber),
+      docType: String(d.docType || 'TAX_INVOICE'),
+      linkedOrderId: d.linkedOrderId || null,
+      linkedOrderNumber: String(d.linkedOrderNumber || ''),
+      docDate: String(d.docDate || new Date().toISOString().slice(0, 10)),
+      customerName: String(d.customerName || 'Customer'),
+      customerGstin: String(d.customerGstin || ''),
+      dataJson: d,
+      total: Number(d.total || 0),
+      status: String(d.status || 'ISSUED')
+    }
+  });
+  await logAudit({ userId: req.user!.id, actor: req.user!.name, action: `Saved ${saved.docType} ${saved.docNumber}`, category: 'billing' });
+  res.status(201).json({ ...(saved.dataJson as any), id: saved.id, total: Number(saved.total) });
+});
+
+storeRouter.delete('/documents/:id', requireAuth, requireRole('ADMIN', 'MANAGER'), async (req, res) => {
+  const id = String(req.params.id);
+  await prisma.billingDocument.delete({ where: { id } });
+  await logAudit({ userId: req.user!.id, actor: req.user!.name, action: `Deleted billing document ${id}`, category: 'billing' });
+  res.status(204).send();
+});

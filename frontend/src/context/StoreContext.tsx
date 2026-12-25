@@ -1,10 +1,13 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import type {
+  AuditLog,
+  BillingDocument,
   CartItem,
   Category,
   ContactQuery,
   Coupon,
   CurrencyCode,
+  InvoiceTemplate,
   Order,
   PageContent,
   Product,
@@ -18,10 +21,12 @@ import type {
 } from '../types';
 import { apiRequest, getToken, setToken, isApiConfigured } from '../lib/api';
 import { DEFAULT_ROLE_PERMISSIONS } from '../lib/permissions';
+import { DEFAULT_INVOICE_TEMPLATE } from '../lib/invoiceDefaults';
 import {
   DEMO_CATEGORIES,
   DEMO_CONTACTS,
   DEMO_COUPONS,
+  DEMO_LOGS,
   DEMO_ORDERS,
   DEMO_PAGE_CONTENT,
   DEMO_PRODUCTS,
@@ -56,6 +61,9 @@ interface StoreContextValue {
   vendorQuotes: VendorQuote[];
   localUsers: StoredUser[];
   rolePermissions: RolePermissionsMap;
+  auditLogs: AuditLog[];
+  invoiceTemplate: InvoiceTemplate;
+  billingDocs: BillingDocument[];
   user: User | null;
   cart: CartItem[];
   wishlist: string[];
@@ -74,6 +82,9 @@ interface StoreContextValue {
   refreshStore: () => Promise<void>;
   savePageContent: (next: PageContent) => Promise<void>;
   saveRolePermissions: (next: RolePermissionsMap) => Promise<void>;
+  saveInvoiceTemplate: (next: InvoiceTemplate) => Promise<void>;
+  setBillingDocs: React.Dispatch<React.SetStateAction<BillingDocument[]>>;
+  logActivity: (action: string, category?: string, actorOverride?: string) => void;
   recordDemoOrder: (order: Order) => void;
   setLocalProducts: React.Dispatch<React.SetStateAction<Product[]>>;
   setLocalSettings: React.Dispatch<React.SetStateAction<StoreSetting>>;
@@ -124,6 +135,22 @@ function loadInitialRolePerms(): RolePermissionsMap {
   return { ...DEFAULT_ROLE_PERMISSIONS, ...saved };
 }
 
+function pruneOldLogs(list: AuditLog[]): AuditLog[] {
+  const cutoff = Date.now() - 45 * 86400000; // retain minimum 30+ days (45 days buffer)
+  return list
+    .filter((l) => {
+      const ts = new Date(l.createdAt).getTime();
+      return Number.isNaN(ts) || ts >= cutoff;
+    })
+    .slice(0, 500);
+}
+
+function loadInitialLogs(): AuditLog[] {
+  const saved = loadLocal<AuditLog[] | null>('auditLogs', null);
+  if (!saved || !Array.isArray(saved) || saved.length === 0) return DEMO_LOGS;
+  return pruneOldLogs(saved);
+}
+
 function loadLocal<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(DB_KEY);
@@ -150,6 +177,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [vendorQuotes, setVendorQuotes] = useState<VendorQuote[]>(() => loadLocal('vendorQuotes', DEMO_VENDOR_QUOTES));
   const [localUsers, setLocalUsers] = useState<StoredUser[]>(() => loadInitialUsers());
   const [rolePermissions, setRolePermissions] = useState<RolePermissionsMap>(() => loadInitialRolePerms());
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(() => loadInitialLogs());
+  const [invoiceTemplate, setInvoiceTemplate] = useState<InvoiceTemplate>(() => ({
+    ...DEFAULT_INVOICE_TEMPLATE,
+    ...loadLocal<Partial<InvoiceTemplate>>('invoiceTemplate', {})
+  }));
+  const [billingDocs, setBillingDocs] = useState<BillingDocument[]>(() => loadLocal<BillingDocument[]>('billingDocs', []));
   const [demoOrders, setDemoOrders] = useState<Order[]>(() => loadLocal('orders', DEMO_ORDERS));
   const [user, setUser] = useState<User | null>(() => {
     try {
@@ -185,6 +218,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (parsed.vendorQuotes) setVendorQuotes(parsed.vendorQuotes);
     if (parsed.users) setLocalUsers(parsed.users);
     if (parsed.rolePermissions) setRolePermissions({ ...DEFAULT_ROLE_PERMISSIONS, ...parsed.rolePermissions });
+    if (parsed.auditLogs) setAuditLogs(pruneOldLogs(parsed.auditLogs));
+    if (parsed.invoiceTemplate) setInvoiceTemplate({ ...DEFAULT_INVOICE_TEMPLATE, ...parsed.invoiceTemplate });
+    if (parsed.billingDocs) setBillingDocs(parsed.billingDocs);
     if (parsed.orders) setDemoOrders(parsed.orders);
     setTimeout(() => { applyingRemote.current = false; }, 50);
   }, []);
@@ -208,7 +244,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (!demoMode || applyingRemote.current) return;
     const snapshot = {
       settings, pageContent, promotions, categories, products, coupons,
-      reviews, vendors, contacts, vendorQuotes, users: localUsers, rolePermissions, orders: demoOrders,
+      reviews, vendors, contacts, vendorQuotes, users: localUsers, rolePermissions,
+      auditLogs, invoiceTemplate, billingDocs, orders: demoOrders,
       _ts: Date.now()
     };
     try {
@@ -217,7 +254,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore quota error
     }
-  }, [demoMode, settings, pageContent, promotions, categories, products, coupons, reviews, vendors, contacts, vendorQuotes, localUsers, rolePermissions, demoOrders]);
+  }, [demoMode, settings, pageContent, promotions, categories, products, coupons, reviews, vendors, contacts, vendorQuotes, localUsers, rolePermissions, auditLogs, invoiceTemplate, billingDocs, demoOrders]);
 
   // Keep active user's role & customPermissions in sync when Admin edits them live
   useEffect(() => {
@@ -453,6 +490,29 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setRolePermissions(next);
   };
 
+  const logActivity = useCallback((action: string, category = 'general', actorOverride?: string) => {
+    const actor = actorOverride || user?.name || 'System';
+    const entry: AuditLog = {
+      id: `log-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+      actor,
+      action,
+      category,
+      createdAt: new Date().toISOString()
+    };
+    setAuditLogs((prev) => pruneOldLogs([entry, ...prev]));
+  }, [user?.name]);
+
+  const saveInvoiceTemplate = async (next: InvoiceTemplate) => {
+    if (!demoMode && isApiConfigured()) {
+      await apiRequest('/api/store/invoice-template', {
+        method: 'PUT',
+        body: JSON.stringify(next)
+      });
+    }
+    setInvoiceTemplate(next);
+    logActivity(`Updated Invoice & E-Way Bill template (${next.companyName})`, 'billing');
+  };
+
   const recordDemoOrder = (order: Order) => {
     setDemoOrders((prev) => [order, ...prev]);
     setProducts((prev) =>
@@ -477,6 +537,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setVendorQuotes(DEMO_VENDOR_QUOTES);
     setLocalUsers(SEEDED_USERS);
     setRolePermissions(DEFAULT_ROLE_PERMISSIONS);
+    setAuditLogs(DEMO_LOGS);
+    setInvoiceTemplate(DEFAULT_INVOICE_TEMPLATE);
+    setBillingDocs([]);
     setDemoOrders(DEMO_ORDERS);
     toast('Database reset to defaults', 'success');
   };
@@ -485,10 +548,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     <StoreContext.Provider
       value={{
         loading, demoMode, settings, pageContent, promotions, categories, products, coupons, reviews,
-        vendors, contacts, vendorQuotes, localUsers, rolePermissions,
+        vendors, contacts, vendorQuotes, localUsers, rolePermissions, auditLogs, invoiceTemplate, billingDocs,
         user, cart, wishlist, toasts, demoOrders,
         toast, setCurrency, addToCart, updateCartQty, removeFromCart, clearCart, toggleWishlist,
-        login, register, logout, refreshStore, savePageContent, saveRolePermissions, recordDemoOrder,
+        login, register, logout, refreshStore, savePageContent, saveRolePermissions, saveInvoiceTemplate, setBillingDocs, logActivity, recordDemoOrder,
         setLocalProducts: setProducts, setLocalSettings: setSettings,
         setLocalCategories: setCategories, setLocalCoupons: setCoupons,
         setLocalReviews: setReviews, setLocalPromotions: setPromotions,

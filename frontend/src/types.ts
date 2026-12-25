@@ -127,6 +127,7 @@ export interface User {
   phone: string;
   city: string;
   address?: string;
+  gstin?: string;
   source?: string;
   notes?: string;
   customPermissions?: PermissionKey[] | null;
@@ -153,6 +154,7 @@ export interface Order {
   customerName: string;
   customerEmail: string;
   customerPhone: string;
+  customerGstin?: string;
   shippingAddress: string;
   subtotal: number;
   discount: number;
@@ -319,4 +321,92 @@ export interface CartItem {
   addonNames: string[];
   unitPrice: number;
   qty: number;
+}
+
+export type InvoiceDocType =
+  | 'TAX_INVOICE'
+  | 'EWAY_BILL'
+  | 'PROFORMA'
+  | 'DELIVERY_CHALLAN'
+  | 'CREDIT_NOTE'
+  | 'DEBIT_NOTE'
+  | 'QUOTATION';
+
+export interface InvoiceTemplate {
+  companyName: string;
+  motto: string;
+  logoUrl: string;
+  gstin: string;
+  pan: string;
+  cin: string;
+  phone: string;
+  email: string;
+  address: string;
+  stateName: string;
+  stateCode: string;
+  bankName: string;
+  accountHolder: string;
+  accountNumber: string;
+  ifsc: string;
+  upiId: string;
+  accentColor: string;
+  layout: 'classic' | 'modern' | 'minimal';
+  signatoryLabel: string;
+  terms: string;
+  footerNote: string;
+  showLogo: boolean;
+  showMotto: boolean;
+  showGstin: boolean;
+  showCustomerGstin: boolean;
+  showHsn: boolean;
+  showBankDetails: boolean;
+  showSignature: boolean;
+  showTerms: boolean;
+  showChannel: boolean;
+}
+
+export interface BillingDocItem {
+  name: string;
+  hsnCode: string;
+  color?: string;
+  qty: number;
+  unitPrice: number;
+  taxPercent: number;
+}
+
+export interface BillingDocument {
+  id: string;
+  docNumber: string;
+  docType: InvoiceDocType;
+  linkedOrderId?: string | null;
+  linkedOrderNumber?: string;
+  docDate: string;
+  dueDate?: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  customerAddress: string;
+  customerGstin: string;
+  placeOfSupply: string;
+  orderSource?: string;
+  taxMode: 'INTRA' | 'INTER';
+  paymentTerms: string;
+  paymentMethod: string;
+  ewayBillNo: string;
+  ewayValidUntil: string;
+  vehicleNo: string;
+  transporterName: string;
+  transporterId: string;
+  lrNumber: string;
+  distanceKm: string;
+  supplyType: string;
+  items: BillingDocItem[];
+  discount: number;
+  shipping: number;
+  subtotal: number;
+  tax: number;
+  total: number;
+  notes: string;
+  status: 'DRAFT' | 'ISSUED' | 'PAID' | 'CANCELLED';
+  createdAt: string;
 }
