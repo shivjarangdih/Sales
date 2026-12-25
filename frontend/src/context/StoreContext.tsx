@@ -25,6 +25,7 @@ import type {
 import { apiRequest, getToken, setToken, isApiConfigured } from '../lib/api';
 import { DEFAULT_ROLE_PERMISSIONS } from '../lib/permissions';
 import { DEFAULT_INVOICE_TEMPLATE } from '../lib/invoiceDefaults';
+import { DEFAULT_EMAIL_TEMPLATES, getEmailTemplate, renderEmailTemplate } from '../lib/emailDefaults';
 import {
   DEMO_CATEGORIES,
   DEMO_CONTACTS,
@@ -179,6 +180,7 @@ const DEFAULT_EMAIL_SETTINGS: EmailSettings = {
     vendorPayoutSettled: true,
     contactUpdates: true
   },
+  templates: DEFAULT_EMAIL_TEMPLATES,
   signature: 'Warm regards,\nAditya Decor Team\nhello@adityadecor.in • +91 98200 44120'
 };
 
@@ -225,7 +227,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return {
       ...DEFAULT_EMAIL_SETTINGS,
       ...saved,
-      triggers: { ...DEFAULT_EMAIL_SETTINGS.triggers, ...(saved.triggers || {}) }
+      triggers: { ...DEFAULT_EMAIL_SETTINGS.triggers, ...(saved.triggers || {}) },
+      templates: { ...DEFAULT_EMAIL_TEMPLATES, ...(saved.templates || {}) }
     };
   });
   const [emailLogs, setEmailLogs] = useState<EmailLogEntry[]>(() => loadLocal<EmailLogEntry[]>('emailLogs', []));
@@ -267,7 +270,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (parsed.auditLogs) setAuditLogs(pruneOldLogs(parsed.auditLogs));
     if (parsed.invoiceTemplate) setInvoiceTemplate({ ...DEFAULT_INVOICE_TEMPLATE, ...parsed.invoiceTemplate });
     if (parsed.billingDocs) setBillingDocs(parsed.billingDocs);
-    if (parsed.emailSettings) setEmailSettings({ ...DEFAULT_EMAIL_SETTINGS, ...parsed.emailSettings, triggers: { ...DEFAULT_EMAIL_SETTINGS.triggers, ...(parsed.emailSettings.triggers || {}) } });
+    if (parsed.emailSettings) setEmailSettings({
+      ...DEFAULT_EMAIL_SETTINGS,
+      ...parsed.emailSettings,
+      triggers: { ...DEFAULT_EMAIL_SETTINGS.triggers, ...(parsed.emailSettings.triggers || {}) },
+      templates: { ...DEFAULT_EMAIL_TEMPLATES, ...(parsed.emailSettings.templates || {}) }
+    });
     if (parsed.emailLogs) setEmailLogs(parsed.emailLogs);
     if (parsed.orders) setDemoOrders(parsed.orders);
     setTimeout(() => { applyingRemote.current = false; }, 50);
@@ -547,10 +555,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       });
       setToken(res.token);
       setUser(res.user);
+      const rendered = renderEmailTemplate(getEmailTemplate(emailSettings, 'customerSignup'), {
+        customer_name: res.user.name,
+        email: res.user.email,
+        gstin: res.user.gstin || 'Not provided',
+        company_name: settings.storeName,
+        signature: emailSettings.signature
+      });
       sendStatusEmail({
         toEmail: res.user.email,
-        subject: `Welcome to ${settings.storeName}!`,
-        body: `Hi ${res.user.name},\n\nYour account has been created with ${settings.storeName}.\n${res.user.gstin ? `Saved GSTIN: ${res.user.gstin}\n` : ''}\nYou can now browse containers, request quotes, and track orders.\n\n${emailSettings.signature}`,
+        subject: rendered.subject,
+        body: rendered.body,
         event: 'customer_signup',
         triggerKey: 'customerSignup'
       });
@@ -576,10 +591,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const { password: _, ...safe } = created;
     setUser(safe);
     logActivity(`New customer registered: ${safe.name} (${safe.email})`, 'users', safe.name);
+    const rendered = renderEmailTemplate(getEmailTemplate(emailSettings, 'customerSignup'), {
+      customer_name: safe.name,
+      email: safe.email,
+      gstin: safe.gstin || 'Not provided',
+      company_name: settings.storeName,
+      signature: emailSettings.signature
+    });
     sendStatusEmail({
       toEmail: safe.email,
-      subject: `Welcome to ${settings.storeName}!`,
-      body: `Hi ${safe.name},\n\nYour account has been created with ${settings.storeName}.\n${safe.gstin ? `Saved GSTIN: ${safe.gstin}\n` : ''}\nYou can now browse containers, request quotes, and track orders.\n\n${emailSettings.signature}`,
+      subject: rendered.subject,
+      body: rendered.body,
       event: 'customer_signup',
       triggerKey: 'customerSignup'
     });

@@ -14,6 +14,7 @@ import {
   ALL_PERMISSIONS, getUserPermissions, hasPerm, isStaffRole, ROLE_META, STAFF_ROLES
 } from '../lib/permissions';
 import { ALL_DOC_TYPES, DOC_TYPE_META, generateDocNumber, orderToBillingDoc, vendorToBillingDoc } from '../lib/invoiceDefaults';
+import { getEmailTemplate, renderEmailTemplate } from '../lib/emailDefaults';
 import type {
   AuditLog, BillingDocument, ContactQuery, Coupon, Order, OrderSource, PermissionKey, Product, Review, RolePermissionsMap, User, UserRole, Vendor, VendorQuote
 } from '../types';
@@ -533,10 +534,21 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
       }
       const vObj = activeVendors.find((v) => v.id === q.vendorId);
       if (vObj?.email) {
+        const rendered = renderEmailTemplate(getEmailTemplate(emailSettings, 'vendorQuoteDecision'), {
+          vendor_name: vObj.contactPerson || vObj.name,
+          quote_number: q.quoteNumber,
+          product_name: q.productName,
+          decision: 'APPROVED',
+          qty,
+          amount: formatMoney(q.unitPrice * qty, settings.currency),
+          note: approveModal.adminNote || 'Approved for supply',
+          company_name: settings.storeName,
+          signature: emailSettings.signature
+        });
         sendStatusEmail({
           toEmail: vObj.email,
-          subject: `Vendor Quote Approved — ${q.quoteNumber} (${qty} units)`,
-          body: `Hi ${vObj.contactPerson || vObj.name},\n\nYour quote ${q.quoteNumber} for "${q.productName}" has been APPROVED for ${qty} unit(s) at ${formatMoney(q.unitPrice, settings.currency)}/unit.\n${approveModal.adminNote ? `Admin Note: ${approveModal.adminNote}\n` : ''}\nTotal Payout Added: ${formatMoney(q.unitPrice * qty, settings.currency)}\n\n${emailSettings.signature}`,
+          subject: rendered.subject,
+          body: rendered.body,
           event: 'vendor_quote_approved',
           triggerKey: 'vendorQuoteDecision'
         });
@@ -555,10 +567,21 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
       else setLocalVendorQuotes((prev) => prev.map((x) => x.id === denyModal.quote.id ? { ...x, status: 'DENIED', approvedQty: 0, adminNote: denyModal.adminNote } : x));
       const vObj = activeVendors.find((v) => v.id === denyModal.quote.vendorId);
       if (vObj?.email) {
+        const rendered = renderEmailTemplate(getEmailTemplate(emailSettings, 'vendorQuoteDecision'), {
+          vendor_name: vObj.contactPerson || vObj.name,
+          quote_number: denyModal.quote.quoteNumber,
+          product_name: denyModal.quote.productName,
+          decision: 'DENIED',
+          qty: 0,
+          amount: formatMoney(0, settings.currency),
+          note: denyModal.adminNote || 'Not approved at this time',
+          company_name: settings.storeName,
+          signature: emailSettings.signature
+        });
         sendStatusEmail({
           toEmail: vObj.email,
-          subject: `Vendor Quote Update — ${denyModal.quote.quoteNumber} (Denied)`,
-          body: `Hi ${vObj.contactPerson || vObj.name},\n\nYour quote ${denyModal.quote.quoteNumber} for "${denyModal.quote.productName}" could not be approved at this time.\n${denyModal.adminNote ? `Reason: ${denyModal.adminNote}\n` : ''}\n${emailSettings.signature}`,
+          subject: rendered.subject,
+          body: rendered.body,
           event: 'vendor_quote_denied',
           triggerKey: 'vendorQuoteDecision'
         });
@@ -605,10 +628,17 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
       if (!demoMode) { await apiRequest(`/api/vendors/${id}/settle`, { method: 'POST' }); await loadApiData(); }
       else setLocalVendors((prev) => prev.map((v) => v.id === id ? { ...v, totalPayout: v.totalPayout + v.pendingPayout, pendingPayout: 0 } : v));
       if (target?.email && settledAmt > 0) {
+        const rendered = renderEmailTemplate(getEmailTemplate(emailSettings, 'vendorPayoutSettled'), {
+          vendor_name: target.contactPerson || target.name,
+          amount: formatMoney(settledAmt, settings.currency),
+          upi_ref: target.upiRef || 'Bank Transfer',
+          company_name: settings.storeName,
+          signature: emailSettings.signature
+        });
         sendStatusEmail({
           toEmail: target.email,
-          subject: `Payout Settled — ${formatMoney(settledAmt, settings.currency)}`,
-          body: `Hi ${target.contactPerson || target.name},\n\nWe have settled your pending payout of ${formatMoney(settledAmt, settings.currency)}${target.upiRef ? ` via ${target.upiRef}` : ''}.\n\n${emailSettings.signature}`,
+          subject: rendered.subject,
+          body: rendered.body,
           event: 'vendor_payout',
           triggerKey: 'vendorPayoutSettled'
         });
@@ -672,6 +702,24 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
           }, ...prev]);
         }
       }
+      if (payload.email) {
+        const rendered = renderEmailTemplate(getEmailTemplate(emailSettings, 'contactUpdates'), {
+          customer_name: payload.name,
+          subject: payload.subject,
+          status: payload.status,
+          note: payload.adminNote || 'Inquiry received and logged by our team.',
+          company_name: settings.storeName,
+          signature: emailSettings.signature
+        });
+        sendStatusEmail({
+          toEmail: payload.email,
+          subject: rendered.subject,
+          body: rendered.body,
+          event: 'contact_update',
+          triggerKey: 'contactUpdates'
+        });
+      }
+      logActivity(`${editingContact.id ? 'Updated' : 'Added'} contact query from ${payload.name} (${payload.status})`, 'contacts');
       toast(editingContact.id ? 'Contact updated live!' : 'Contact added live!', 'success');
       setEditingContact(null);
     } catch (err: any) { toast(err.message, 'error'); }
@@ -765,10 +813,17 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
       }
       logActivity(`${editingCustomer.id ? 'Updated' : 'Added'} customer ${payload.name}${payload.gstin ? ` (GST: ${payload.gstin})` : ''}`, 'users');
       if (!editingCustomer.id && !cleanEmail.endsWith('@adityadecor.local')) {
+        const rendered = renderEmailTemplate(getEmailTemplate(emailSettings, 'customerSignup'), {
+          customer_name: payload.name,
+          email: cleanEmail,
+          gstin: payload.gstin || 'Not provided',
+          company_name: settings.storeName,
+          signature: emailSettings.signature
+        });
         sendStatusEmail({
           toEmail: cleanEmail,
-          subject: `Welcome to ${settings.storeName}!`,
-          body: `Hi ${payload.name},\n\nThank you for connecting with ${settings.storeName}.\n${payload.gstin ? `Registered GSTIN: ${payload.gstin}\n` : ''}\n${emailSettings.signature}`,
+          subject: rendered.subject,
+          body: rendered.body,
           event: 'customer_signup',
           triggerKey: 'customerSignup'
         });
@@ -904,10 +959,21 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
         }));
       }
       logActivity(`Created ${payload.orderSource} order for ${payload.customerName} (${formatMoney(payload.total, settings.currency)})`, 'orders');
+      const renderedOrderEmail = renderEmailTemplate(getEmailTemplate(emailSettings, 'orderPlaced'), {
+        customer_name: payload.customerName,
+        order_number: 'NEW-ORDER',
+        channel: payload.orderSource.replace('_', ' '),
+        amount: formatMoney(payload.total, settings.currency),
+        payment_status: `${payload.paymentStatus} (${payload.paymentMethod})`,
+        status: payload.status,
+        gstin: payload.customerGstin || '—',
+        company_name: settings.storeName,
+        signature: emailSettings.signature
+      });
       sendStatusEmail({
         toEmail: email,
-        subject: `Order Confirmed — ${payload.customerName} (${formatMoney(payload.total, settings.currency)})`,
-        body: `Hi ${payload.customerName},\n\nYour ${payload.orderSource.replace('_', ' ')} order has been created.\nTotal Amount: ${formatMoney(payload.total, settings.currency)}\nPayment Status: ${payload.paymentStatus} (${payload.paymentMethod})\nOrder Status: ${payload.status}\n${payload.customerGstin ? `GSTIN: ${payload.customerGstin}\n` : ''}\n${emailSettings.signature}`,
+        subject: renderedOrderEmail.subject,
+        body: renderedOrderEmail.body,
         event: 'order_placed',
         triggerKey: 'orderPlaced',
         ccAdmin: true
@@ -1634,8 +1700,8 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
                           <td className="p-3"><Badge value={o.orderSource || 'ONLINE'} /></td>
                           <td className="p-3"><strong>{o.customerName}</strong><div className="text-[#7a7f84]">{o.customerPhone || o.customerEmail}</div>{o.customerGstin && <div className="font-mono text-[10px] text-[#926632]">GST: {o.customerGstin}</div>}</td>
                           <td className="p-3 font-bold">{formatMoney(o.total, settings.currency)}</td>
-                          <td className="p-3"><select disabled={!can('orders.manage')} value={o.paymentStatus} onChange={async (e) => { const v = e.target.value as Order['paymentStatus']; if (!demoMode) await apiRequest(`/api/orders/${o.id}`, { method: 'PATCH', body: JSON.stringify({ paymentStatus: v }) }); else setLocalOrders((p) => p.map((x) => x.id === o.id ? { ...x, paymentStatus: v } : x)); logActivity(`Changed payment status of ${o.orderNumber} to ${v}`, 'orders'); sendStatusEmail({ toEmail: o.customerEmail, subject: `Payment Update — ${o.orderNumber} (${v})`, body: `Hi ${o.customerName},\n\nPayment status for order ${o.orderNumber} is now ${v}.\nOrder Total: ${formatMoney(o.total, settings.currency)}\n\n${emailSettings.signature}`, event: 'payment_status', triggerKey: 'paymentStatusChanged' }); toast('Updated & emailed', 'success'); }} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs disabled:opacity-60">{['PENDING', 'PARTIAL', 'PAID', 'REFUNDED'].map((s) => <option key={s}>{s}</option>)}</select></td>
-                          <td className="p-3"><select disabled={!can('orders.manage')} value={o.status} onChange={async (e) => { const v = e.target.value as Order['status']; if (!demoMode) await apiRequest(`/api/orders/${o.id}`, { method: 'PATCH', body: JSON.stringify({ status: v }) }); else setLocalOrders((p) => p.map((x) => x.id === o.id ? { ...x, status: v } : x)); logActivity(`Changed status of ${o.orderNumber} to ${v}`, 'orders'); sendStatusEmail({ toEmail: o.customerEmail, subject: `Order Status Update — ${o.orderNumber} is now ${v}`, body: `Hi ${o.customerName},\n\nYour order ${o.orderNumber} status has been updated to: ${v}.\n\n${emailSettings.signature}`, event: 'order_status', triggerKey: 'orderStatusChanged' }); toast('Updated & emailed', 'success'); }} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs disabled:opacity-60">{['PENDING', 'CONFIRMED', 'MANUFACTURING', 'SHIPPED', 'DELIVERED', 'CANCELLED'].map((s) => <option key={s}>{s}</option>)}</select></td>
+                          <td className="p-3"><select disabled={!can('orders.manage')} value={o.paymentStatus} onChange={async (e) => { const v = e.target.value as Order['paymentStatus']; if (!demoMode) await apiRequest(`/api/orders/${o.id}`, { method: 'PATCH', body: JSON.stringify({ paymentStatus: v }) }); else setLocalOrders((p) => p.map((x) => x.id === o.id ? { ...x, paymentStatus: v } : x)); logActivity(`Changed payment status of ${o.orderNumber} to ${v}`, 'orders'); const re = renderEmailTemplate(getEmailTemplate(emailSettings, 'paymentStatusChanged'), { customer_name: o.customerName, order_number: o.orderNumber, payment_status: v, amount: formatMoney(o.total, settings.currency), company_name: settings.storeName, signature: emailSettings.signature }); sendStatusEmail({ toEmail: o.customerEmail, subject: re.subject, body: re.body, event: 'payment_status', triggerKey: 'paymentStatusChanged' }); toast('Updated & emailed', 'success'); }} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs disabled:opacity-60">{['PENDING', 'PARTIAL', 'PAID', 'REFUNDED'].map((s) => <option key={s}>{s}</option>)}</select></td>
+                          <td className="p-3"><select disabled={!can('orders.manage')} value={o.status} onChange={async (e) => { const v = e.target.value as Order['status']; if (!demoMode) await apiRequest(`/api/orders/${o.id}`, { method: 'PATCH', body: JSON.stringify({ status: v }) }); else setLocalOrders((p) => p.map((x) => x.id === o.id ? { ...x, status: v } : x)); logActivity(`Changed status of ${o.orderNumber} to ${v}`, 'orders'); const re = renderEmailTemplate(getEmailTemplate(emailSettings, 'orderStatusChanged'), { customer_name: o.customerName, order_number: o.orderNumber, status: v, company_name: settings.storeName, signature: emailSettings.signature }); sendStatusEmail({ toEmail: o.customerEmail, subject: re.subject, body: re.body, event: 'order_status', triggerKey: 'orderStatusChanged' }); toast('Updated & emailed', 'success'); }} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs disabled:opacity-60">{['PENDING', 'CONFIRMED', 'MANUFACTURING', 'SHIPPED', 'DELIVERED', 'CANCELLED'].map((s) => <option key={s}>{s}</option>)}</select></td>
                           <td className="p-3">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <button title="Invoice / E-Way Bill (auto-fills Customer GSTIN & Address)" onClick={() => { const cust = activeUsers.find((u) => u.id === o.userId || u.email.toLowerCase() === o.customerEmail.toLowerCase()); setActiveDoc(orderToBillingDoc(o, 'TAX_INVOICE', settings.taxRate || 18, cust, invoiceTemplate.stateCode || '06')); }} className="inline-flex items-center gap-1 rounded border border-[#e5dfd5] bg-white px-2.5 py-1 font-semibold hover:bg-[#faf8f4] cursor-pointer"><Printer className="h-3.5 w-3.5" /> Invoice / E-Way</button>
@@ -2128,10 +2194,21 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
             });
             logActivity(`Saved ${DOC_TYPE_META[saved.docType].label} ${saved.docNumber} (${saved.customerName || 'Customer'})`, 'billing');
             if (saved.customerEmail) {
+              const rendered = renderEmailTemplate(getEmailTemplate(emailSettings, 'invoiceGenerated'), {
+                customer_name: saved.customerName,
+                doc_type: DOC_TYPE_META[saved.docType].label,
+                doc_number: saved.docNumber,
+                amount: formatMoney(saved.total, settings.currency),
+                gstin: saved.customerGstin || '—',
+                eway_bill_no: saved.ewayBillNo || '—',
+                vehicle_no: saved.vehicleNo || '—',
+                company_name: settings.storeName,
+                signature: emailSettings.signature
+              });
               sendStatusEmail({
                 toEmail: saved.customerEmail,
-                subject: `${DOC_TYPE_META[saved.docType].label} Ready — ${saved.docNumber}`,
-                body: `Hi ${saved.customerName},\n\nYour ${DOC_TYPE_META[saved.docType].label} (${saved.docNumber}) has been generated for ${formatMoney(saved.total, settings.currency)}.\n${saved.ewayBillNo ? `E-Way Bill No: ${saved.ewayBillNo}\n` : ''}${saved.customerGstin ? `GSTIN: ${saved.customerGstin}\n` : ''}\n${emailSettings.signature}`,
+                subject: rendered.subject,
+                body: rendered.body,
                 event: 'invoice_generated',
                 triggerKey: 'invoiceGenerated',
                 ccAdmin: true
