@@ -1,0 +1,303 @@
+export type CurrencyCode = 'INR' | 'USD' | 'EUR' | 'GBP';
+export type UserRole = 'ADMIN' | 'DESIGNER' | 'VENDOR' | 'CUSTOMER';
+
+export interface StoreSetting {
+  storeName: string;
+  tagline: string;
+  announcement: string;
+  showAnnouncement: boolean;
+  currency: CurrencyCode;
+  taxRate: number;
+  shippingFee: number;
+  freeShippingThreshold: number;
+  contactEmail: string;
+  contactPhone: string;
+  address: string;
+  accentColor: string;
+  storeStatus: 'open' | 'paused';
+  globalDiscountPercent: number;
+  heroTitle: string;
+  heroSubtitle: string;
+  footerNote: string;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  image: string;
+  discountPercent: number;
+  active: boolean;
+  productCount?: number;
+}
+
+export interface Vendor {
+  id: string;
+  name: string;
+  contactPerson: string;
+  email: string;
+  phone: string;
+  city: string;
+  specialty: string;
+  commissionPercent: number;
+  rating: number;
+  status: 'ACTIVE' | 'PENDING' | 'PAUSED';
+  totalPayout: number;
+  pendingPayout: number;
+  upiRef: string;
+  joinedAt?: string;
+}
+
+export interface ProductColor {
+  name: string;
+  hex: string;
+}
+
+export interface ProductAddon {
+  id: string;
+  name: string;
+  price: number;
+}
+
+export interface Product {
+  id: string;
+  sku: string;
+  name: string;
+  categoryId: string;
+  vendorId: string | null;
+  vendor?: { id: string; name: string; city: string } | null;
+  size: string;
+  dimensions: string;
+  material: string;
+  mrp: number;
+  price: number;
+  costPrice?: number;
+  stock: number;
+  lowStockThreshold: number;
+  status: 'ACTIVE' | 'DRAFT' | 'OUT_OF_STOCK';
+  featured: boolean;
+  badge: string;
+  rating: number;
+  reviewsCount: number;
+  leadTime: string;
+  warranty: string;
+  image: string;
+  colors: ProductColor[];
+  addons: ProductAddon[];
+  description: string;
+  highlights: string[];
+}
+
+export interface Coupon {
+  id: string;
+  code: string;
+  description: string;
+  type: 'PERCENT' | 'FIXED';
+  value: number;
+  minOrder: number;
+  maxDiscount: number;
+  categoryScope: string;
+  usageLimit: number;
+  usedCount: number;
+  expiresAt: string | null;
+  active: boolean;
+}
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  status: 'ACTIVE' | 'VIP' | 'BLOCKED';
+  phone: string;
+  city: string;
+  vendorId: string | null;
+  totalOrders?: number;
+  totalSpent?: number;
+  joinedAt?: string;
+}
+
+export interface OrderItem {
+  id?: string;
+  productId: string;
+  name: string;
+  color: string;
+  addons: string[];
+  unitPrice: number;
+  qty: number;
+}
+
+export interface Order {
+  id: string;
+  orderNumber: string;
+  userId?: string | null;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  shippingAddress: string;
+  subtotal: number;
+  discount: number;
+  couponCode: string;
+  tax: number;
+  shipping: number;
+  total: number;
+  paymentMethod: string;
+  paymentStatus: 'PENDING' | 'PARTIAL' | 'PAID' | 'REFUNDED';
+  status: 'PENDING' | 'CONFIRMED' | 'MANUFACTURING' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
+  notes: string;
+  createdAt: string;
+  items: OrderItem[];
+}
+
+export interface PurchaseOrder {
+  id: string;
+  poNumber: string;
+  vendorId: string;
+  productId: string;
+  vendor?: { name: string };
+  product?: { name: string; sku: string };
+  qty: number;
+  unitCost: number;
+  status: 'ORDERED' | 'RECEIVED' | 'CANCELLED';
+  expectedDate: string | null;
+  createdAt: string;
+}
+
+export interface Quote {
+  id: string;
+  quoteNumber: string;
+  name: string;
+  email: string;
+  phone: string;
+  spaceType: string;
+  size: string;
+  budget: string;
+  message: string;
+  status: 'NEW' | 'QUOTED' | 'APPROVED' | 'CLOSED';
+  quotedAmount: number;
+  adminNote: string;
+  createdAt: string;
+}
+
+export interface Review {
+  id: string;
+  productId: string;
+  product?: { name: string };
+  author: string;
+  rating: number;
+  comment: string;
+  status: 'PENDING' | 'APPROVED' | 'HIDDEN';
+  createdAt: string;
+}
+
+export interface AuditLog {
+  id: string;
+  actor: string;
+  action: string;
+  category: string;
+  createdAt: string;
+}
+
+export interface NavMenuItem {
+  label: string;
+  href: string;
+  visible: boolean;
+}
+
+export interface PageTheme {
+  accentColor: string;
+  canvasColor: string;
+  inkColor: string;
+  displayFont: string;
+  buttonRadius: 'pill' | 'rounded' | 'sharp';
+}
+
+export interface PageContent {
+  brandLogoLetter: string;
+  brandLogoUrl: string;
+  brandSubtext: string;
+  navItems: NavMenuItem[];
+  heroEyebrow: string;
+  heroTitle: string;
+  heroSubtitle: string;
+  heroImage: string;
+  heroPrimaryCta: string;
+  heroSecondaryCta: string;
+  heroStats: Array<{ value: string; label: string }>;
+  categoriesEyebrow: string;
+  categoriesTitle: string;
+  categoriesSubtitle: string;
+  catalogEyebrow: string;
+  catalogTitle: string;
+  catalogSubtitle: string;
+  pillars: Array<{ title: string; desc: string }>;
+  quoteEyebrow: string;
+  quoteTitle: string;
+  quoteSubtitle: string;
+  quoteBullets: string[];
+  quoteButtonText: string;
+  reviewsEyebrow: string;
+  reviewsTitle: string;
+  theme: PageTheme;
+}
+
+export interface Promotion {
+  id: string;
+  title: string;
+  subtitle: string;
+  bannerImage: string;
+  ctaText: string;
+  ctaLink: string;
+  discountPercent: number;
+  categoryScope: string;
+  couponCode: string;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  active: boolean;
+  showBanner: boolean;
+}
+
+export interface ContactQuery {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  subject: string;
+  message: string;
+  status: 'NEW' | 'IN_PROGRESS' | 'RESOLVED';
+  adminNote: string;
+  createdAt: string;
+}
+
+export interface VendorQuote {
+  id: string;
+  quoteNumber: string;
+  vendorId: string;
+  vendorName: string;
+  productId?: string | null;
+  productName: string;
+  categoryId: string;
+  size: string;
+  image: string;
+  description: string;
+  unitPrice: number;
+  proposedQty: number;
+  approvedQty: number;
+  notes: string;
+  status: 'PENDING' | 'APPROVED' | 'DENIED';
+  adminNote: string;
+  createdAt: string;
+}
+
+export interface CartItem {
+  key: string;
+  productId: string;
+  name: string;
+  image: string;
+  color: string;
+  addonIds: string[];
+  addonNames: string[];
+  unitPrice: number;
+  qty: number;
+}
