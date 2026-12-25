@@ -175,6 +175,17 @@ export const DEMO_ORDERS: Order[] = [
     shippingAddress: 'Skyline Mall Atrium, Lower Parel, Mumbai 400013',
     subtotal: 795000, discount: 35000, couponCode: 'MALLPRO15', tax: 136800, shipping: 0, total: 896800,
     paymentMethod: 'Bank Transfer / NEFT', paymentStatus: 'PAID', status: 'DELIVERED', orderSource: 'OFFLINE_STORE', notes: 'Nighttime crane slot confirmed.',
+    courierName: 'Aditya Heavy Logistics',
+    trackingNumber: 'AHL-MUM-2026-4081',
+    trackingUrl: '',
+    estimatedDelivery: new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10),
+    trackingLocation: 'Lower Parel, Mumbai',
+    trackingEvents: [
+      { id: 'trk-1a', status: 'CONFIRMED', location: 'Gurugram HQ', note: 'Offline order confirmed and crane schedule reserved.', timestamp: new Date(Date.now() - 25 * 86400000).toISOString(), updatedBy: 'Shiv Admin' },
+      { id: 'trk-1b', status: 'MANUFACTURING', location: 'Pune Fabrication Yard', note: 'Steel shell & backlit fascia fabrication completed.', timestamp: new Date(Date.now() - 16 * 86400000).toISOString(), updatedBy: 'Kavita Supervisor' },
+      { id: 'trk-1c', status: 'SHIPPED', location: 'Pune → Mumbai NH-48', note: 'Dispatched via flatbed trailer MH-12-PQ-8841.', timestamp: new Date(Date.now() - 5 * 86400000).toISOString(), updatedBy: 'Rohan Manager' },
+      { id: 'trk-1d', status: 'DELIVERED', location: 'Lower Parel, Mumbai', note: 'Delivered and craned into atrium slot. Signed off by client.', timestamp: new Date(Date.now() - 2 * 86400000).toISOString(), updatedBy: 'Shiv Admin' }
+    ],
     createdAt: new Date(Date.now() - 25 * 86400000).toISOString(),
     items: [{ productId: 'prd-2', name: 'Aurelia Mall Atrium Kiosk', color: 'Champagne & Onyx', addons: ['Backlit Acrylic Fascia'], unitPrice: 397500, qty: 2 }]
   },
@@ -183,6 +194,16 @@ export const DEMO_ORDERS: Order[] = [
     shippingAddress: '14 Gulmohar Enclave, New Delhi 110049',
     subtotal: 357000, discount: 24500, couponCode: 'WELCOME10', tax: 59850, shipping: 0, total: 392350,
     paymentMethod: 'UPI / Card', paymentStatus: 'PAID', status: 'SHIPPED', orderSource: 'ONLINE', notes: 'Flatbed dispatch from Pune yard.',
+    courierName: 'SafeExpress Freight',
+    trackingNumber: 'SEF-DEL-908214',
+    trackingUrl: '',
+    estimatedDelivery: new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10),
+    trackingLocation: 'Jaipur Transit Hub, NH-48',
+    trackingEvents: [
+      { id: 'trk-2a', status: 'CONFIRMED', location: 'Online Storefront', note: 'Payment verified and order confirmed.', timestamp: new Date(Date.now() - 8 * 86400000).toISOString(), updatedBy: 'System' },
+      { id: 'trk-2b', status: 'MANUFACTURING', location: 'Pune Fabrication Yard', note: 'Sage matte cladding, insulation, and AC pre-fit complete.', timestamp: new Date(Date.now() - 4 * 86400000).toISOString(), updatedBy: 'Kavita Supervisor' },
+      { id: 'trk-2c', status: 'SHIPPED', location: 'Jaipur Transit Hub, NH-48', note: 'In transit toward New Delhi. Driver contact shared on phone.', timestamp: new Date(Date.now() - 1 * 86400000).toISOString(), updatedBy: 'Rohan Manager' }
+    ],
     createdAt: new Date(Date.now() - 8 * 86400000).toISOString(),
     items: [{ productId: 'prd-1', name: 'Veranda Sage Garden Studio', color: 'Sage Matte', addons: ['Split Inverter AC (1.5T)'], unitPrice: 357000, qty: 1 }]
   }

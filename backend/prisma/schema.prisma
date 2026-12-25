@@ -265,12 +265,18 @@ model Order {
   total           Decimal       @db.Decimal(14, 2)
   paymentMethod   String        @default("UPI / Card") @db.VarChar(80)
   paymentStatus   PaymentStatus @default(PENDING)
-  status          OrderStatus   @default(CONFIRMED)
-  orderSource     String        @default("ONLINE") @db.VarChar(40)
-  notes           String        @default("") @db.Text
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
-  items           OrderItem[]
+  status            OrderStatus   @default(CONFIRMED)
+  orderSource       String        @default("ONLINE") @db.VarChar(40)
+  notes             String        @default("") @db.Text
+  courierName       String        @default("") @db.VarChar(120)
+  trackingNumber    String        @default("") @db.VarChar(120)
+  trackingUrl       String        @default("") @db.VarChar(500)
+  estimatedDelivery String        @default("") @db.VarChar(40)
+  trackingLocation  String        @default("") @db.VarChar(180)
+  trackingEventsJson Json?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  items             OrderItem[]
 
   @@index([userId])
   @@index([status])

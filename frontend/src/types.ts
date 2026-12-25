@@ -158,6 +158,15 @@ export interface OrderItem {
   qty: number;
 }
 
+export interface OrderTrackingEvent {
+  id: string;
+  status: Order['status'];
+  location: string;
+  note: string;
+  timestamp: string;
+  updatedBy?: string;
+}
+
 export interface Order {
   id: string;
   orderNumber: string;
@@ -178,6 +187,12 @@ export interface Order {
   status: 'PENDING' | 'CONFIRMED' | 'MANUFACTURING' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
   orderSource?: OrderSource;
   notes: string;
+  courierName?: string;
+  trackingNumber?: string;
+  trackingUrl?: string;
+  estimatedDelivery?: string;
+  trackingLocation?: string;
+  trackingEvents?: OrderTrackingEvent[];
   createdAt: string;
   items: OrderItem[];
 }
