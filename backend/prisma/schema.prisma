@@ -134,6 +134,12 @@ model Vendor {
   email             String          @unique @db.VarChar(180)
   phone             String          @default("") @db.VarChar(40)
   city              String          @default("") @db.VarChar(80)
+  address           String          @default("") @db.Text
+  gstin             String          @default("") @db.VarChar(32)
+  pan               String          @default("") @db.VarChar(20)
+  stateName         String          @default("") @db.VarChar(80)
+  stateCode         String          @default("") @db.VarChar(10)
+  pincode           String          @default("") @db.VarChar(16)
   specialty         String          @default("") @db.VarChar(200)
   commissionPercent Decimal         @default(12.00) @db.Decimal(5, 2)
   rating            Decimal         @default(4.8) @db.Decimal(3, 2)
@@ -160,6 +166,12 @@ model User {
   phone                 String     @default("") @db.VarChar(40)
   city                  String     @default("") @db.VarChar(80)
   address               String     @default("") @db.Text
+  companyName           String     @default("") @db.VarChar(150)
+  gstin                 String     @default("") @db.VarChar(32)
+  pan                   String     @default("") @db.VarChar(20)
+  stateName             String     @default("") @db.VarChar(80)
+  stateCode             String     @default("") @db.VarChar(10)
+  pincode               String     @default("") @db.VarChar(16)
   source                String     @default("ONLINE") @db.VarChar(40)
   notes                 String     @default("") @db.Text
   customPermissionsJson Json?
@@ -444,4 +456,19 @@ model BillingDocument {
 
   @@index([docType])
   @@map("billing_documents")
+}
+
+model EmailLog {
+  id        String   @id @default(cuid())
+  fromEmail String   @db.VarChar(180)
+  toEmail   String   @db.VarChar(180)
+  ccEmail   String   @default("") @db.VarChar(180)
+  subject   String   @db.VarChar(255)
+  body      String   @db.Text
+  event     String   @default("manual") @db.VarChar(60)
+  status    String   @default("LOGGED") @db.VarChar(30)
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("email_logs")
 }

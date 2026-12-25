@@ -17,6 +17,7 @@ import { analyticsRouter } from './routes/analytics.js';
 import { promotionsRouter } from './routes/promotions.js';
 import { contactsRouter } from './routes/contacts.js';
 import { vendorQuotesRouter } from './routes/vendorQuotes.js';
+import { emailRouter } from './routes/email.js';
 
 const app = express();
 
@@ -58,6 +59,7 @@ app.use('/api/analytics', analyticsRouter);
 app.use('/api/promotions', promotionsRouter);
 app.use('/api/contacts', contactsRouter);
 app.use('/api/vendor-quotes', vendorQuotesRouter);
+app.use('/api/email', emailRouter);
 
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   console.error('[API Error]', err);

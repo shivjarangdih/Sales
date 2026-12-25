@@ -13,7 +13,7 @@ import { exportCsv, formatDate, formatDateTime, formatMoney, getEffectivePrice }
 import {
   ALL_PERMISSIONS, getUserPermissions, hasPerm, isStaffRole, ROLE_META, STAFF_ROLES
 } from '../lib/permissions';
-import { ALL_DOC_TYPES, DOC_TYPE_META, generateDocNumber, orderToBillingDoc } from '../lib/invoiceDefaults';
+import { ALL_DOC_TYPES, DOC_TYPE_META, generateDocNumber, orderToBillingDoc, vendorToBillingDoc } from '../lib/invoiceDefaults';
 import type {
   AuditLog, BillingDocument, ContactQuery, Coupon, Order, OrderSource, PermissionKey, Product, Review, RolePermissionsMap, User, UserRole, Vendor, VendorQuote
 } from '../types';
@@ -22,6 +22,7 @@ import OfflineOrderModal from '../components/OfflineOrderModal';
 import RoleRightsPanel from '../components/RoleRightsPanel';
 import InvoiceDesignerPanel from '../components/InvoiceDesignerPanel';
 import DocumentModal from '../components/DocumentModal';
+import EmailSettingsPanel from '../components/EmailSettingsPanel';
 
 type ViewId =
   | 'dashboard'
@@ -30,7 +31,7 @@ type ViewId =
   | 'staff-list' | 'user-roles' | 'customers-list'
   | 'orders' | 'documents' | 'invoice-designer' | 'contacts' | 'payouts'
   | 'designer' | 'categories' | 'reviews'
-  | 'settings' | 'audit-logs' | 'my-profile';
+  | 'settings' | 'email-settings' | 'audit-logs' | 'my-profile';
 
 interface SidebarGroup {
   id: string;
@@ -75,8 +76,8 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
   const {
     user, demoMode, settings, categories, products, coupons, reviews, demoOrders,
     vendors: storeVendors, contacts: storeContacts, vendorQuotes: storeVendorQuotes, localUsers, rolePermissions,
-    auditLogs: storeAuditLogs, invoiceTemplate, billingDocs,
-    login, logout, toast, saveRolePermissions, setBillingDocs, logActivity,
+    auditLogs: storeAuditLogs, invoiceTemplate, billingDocs, emailSettings, emailLogs,
+    login, logout, toast, saveRolePermissions, sendStatusEmail, setBillingDocs, logActivity,
     setLocalProducts, setLocalSettings, setLocalCategories, setLocalCoupons,
     setLocalReviews, setLocalVendors, setLocalContacts, setLocalVendorQuotes, setLocalUsers, setLocalOrders, resetDemoDatabase
   } = useStore();
@@ -330,6 +331,7 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
       id: 'system', label: 'System & Logs', icon: Settings,
       children: [
         ...(can('settings.manage') ? [{ id: 'settings' as ViewId, label: 'Store Settings' }] : []),
+        ...(can('settings.manage') ? [{ id: 'email-settings' as ViewId, label: 'Company Email & Alerts', badge: emailLogs.length || undefined }] : []),
         ...(can('audit.view') ? [{ id: 'audit-logs' as ViewId, label: 'Audit Logs' }] : []),
         { id: 'my-profile' as ViewId, label: 'My Credentials' }
       ]
@@ -529,7 +531,18 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
         }
         setLocalVendors((prev) => prev.map((v) => v.id === q.vendorId ? { ...v, pendingPayout: v.pendingPayout + q.unitPrice * qty } : v));
       }
-      toast(`Approved ${qty} unit(s)! Stock & vendor payout synced.`, 'success');
+      const vObj = activeVendors.find((v) => v.id === q.vendorId);
+      if (vObj?.email) {
+        sendStatusEmail({
+          toEmail: vObj.email,
+          subject: `Vendor Quote Approved — ${q.quoteNumber} (${qty} units)`,
+          body: `Hi ${vObj.contactPerson || vObj.name},\n\nYour quote ${q.quoteNumber} for "${q.productName}" has been APPROVED for ${qty} unit(s) at ${formatMoney(q.unitPrice, settings.currency)}/unit.\n${approveModal.adminNote ? `Admin Note: ${approveModal.adminNote}\n` : ''}\nTotal Payout Added: ${formatMoney(q.unitPrice * qty, settings.currency)}\n\n${emailSettings.signature}`,
+          event: 'vendor_quote_approved',
+          triggerKey: 'vendorQuoteDecision'
+        });
+      }
+      logActivity(`Approved vendor quote ${q.quoteNumber} (${qty} units)`, 'quotes');
+      toast(`Approved ${qty} unit(s)! Stock, payout & vendor email synced.`, 'success');
       setApproveModal(null);
     } catch (err: any) { toast(err.message, 'error'); }
   };
@@ -540,6 +553,17 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
     try {
       if (!demoMode) { await apiRequest(`/api/vendor-quotes/${denyModal.quote.id}/deny`, { method: 'POST', body: JSON.stringify({ adminNote: denyModal.adminNote }) }); await loadApiData(); }
       else setLocalVendorQuotes((prev) => prev.map((x) => x.id === denyModal.quote.id ? { ...x, status: 'DENIED', approvedQty: 0, adminNote: denyModal.adminNote } : x));
+      const vObj = activeVendors.find((v) => v.id === denyModal.quote.vendorId);
+      if (vObj?.email) {
+        sendStatusEmail({
+          toEmail: vObj.email,
+          subject: `Vendor Quote Update — ${denyModal.quote.quoteNumber} (Denied)`,
+          body: `Hi ${vObj.contactPerson || vObj.name},\n\nYour quote ${denyModal.quote.quoteNumber} for "${denyModal.quote.productName}" could not be approved at this time.\n${denyModal.adminNote ? `Reason: ${denyModal.adminNote}\n` : ''}\n${emailSettings.signature}`,
+          event: 'vendor_quote_denied',
+          triggerKey: 'vendorQuoteDecision'
+        });
+      }
+      logActivity(`Denied vendor quote ${denyModal.quote.quoteNumber}`, 'quotes');
       toast('Vendor quote denied.');
       setDenyModal(null);
     } catch (err: any) { toast(err.message, 'error'); }
@@ -551,6 +575,12 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
     const payload = {
       name: editingVendor.name.trim(), contactPerson: editingVendor.contactPerson || '',
       email: editingVendor.email.trim(), phone: editingVendor.phone || '', city: editingVendor.city || '',
+      address: (editingVendor.address || '').trim(),
+      gstin: (editingVendor.gstin || '').trim().toUpperCase(),
+      pan: (editingVendor.pan || '').trim().toUpperCase(),
+      stateName: (editingVendor.stateName || '').trim(),
+      stateCode: (editingVendor.stateCode || '').trim(),
+      pincode: (editingVendor.pincode || '').trim(),
       specialty: editingVendor.specialty || '', commissionPercent: Number(editingVendor.commissionPercent ?? 12),
       status: editingVendor.status || 'ACTIVE', upiRef: editingVendor.upiRef || '', pendingPayout: Number(editingVendor.pendingPayout || 0)
     };
@@ -570,8 +600,20 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
 
   const settleVendor = async (id: string) => {
     try {
+      const target = activeVendors.find((v) => v.id === id);
+      const settledAmt = target?.pendingPayout || 0;
       if (!demoMode) { await apiRequest(`/api/vendors/${id}/settle`, { method: 'POST' }); await loadApiData(); }
       else setLocalVendors((prev) => prev.map((v) => v.id === id ? { ...v, totalPayout: v.totalPayout + v.pendingPayout, pendingPayout: 0 } : v));
+      if (target?.email && settledAmt > 0) {
+        sendStatusEmail({
+          toEmail: target.email,
+          subject: `Payout Settled — ${formatMoney(settledAmt, settings.currency)}`,
+          body: `Hi ${target.contactPerson || target.name},\n\nWe have settled your pending payout of ${formatMoney(settledAmt, settings.currency)}${target.upiRef ? ` via ${target.upiRef}` : ''}.\n\n${emailSettings.signature}`,
+          event: 'vendor_payout',
+          triggerKey: 'vendorPayoutSettled'
+        });
+      }
+      logActivity(`Settled vendor payout for ${target?.name || id} (${formatMoney(settledAmt, settings.currency)})`, 'vendors');
       toast('Vendor payout settled!', 'success');
     } catch (err: any) { toast(err.message, 'error'); }
   };
@@ -686,6 +728,12 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
       phone: editingCustomer.phone.trim(),
       city: (editingCustomer.city || '').trim(),
       address: (editingCustomer.address || '').trim(),
+      companyName: (editingCustomer.companyName || '').trim(),
+      gstin: (editingCustomer.gstin || '').trim().toUpperCase(),
+      pan: (editingCustomer.pan || '').trim().toUpperCase(),
+      stateName: (editingCustomer.stateName || '').trim(),
+      stateCode: (editingCustomer.stateCode || '').trim(),
+      pincode: (editingCustomer.pincode || '').trim(),
       source: editingCustomer.source || 'OFFLINE_STORE',
       notes: (editingCustomer.notes || '').trim(),
       status: editingCustomer.status || 'ACTIVE',
@@ -714,6 +762,16 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
             joinedAt: new Date().toISOString()
           }, ...prev]);
         }
+      }
+      logActivity(`${editingCustomer.id ? 'Updated' : 'Added'} customer ${payload.name}${payload.gstin ? ` (GST: ${payload.gstin})` : ''}`, 'users');
+      if (!editingCustomer.id && !cleanEmail.endsWith('@adityadecor.local')) {
+        sendStatusEmail({
+          toEmail: cleanEmail,
+          subject: `Welcome to ${settings.storeName}!`,
+          body: `Hi ${payload.name},\n\nThank you for connecting with ${settings.storeName}.\n${payload.gstin ? `Registered GSTIN: ${payload.gstin}\n` : ''}\n${emailSettings.signature}`,
+          event: 'customer_signup',
+          triggerKey: 'customerSignup'
+        });
       }
       toast(editingCustomer.id ? 'Customer updated live!' : 'Offline customer added live!', 'success');
       setEditingCustomer(null);
@@ -846,6 +904,14 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
         }));
       }
       logActivity(`Created ${payload.orderSource} order for ${payload.customerName} (${formatMoney(payload.total, settings.currency)})`, 'orders');
+      sendStatusEmail({
+        toEmail: email,
+        subject: `Order Confirmed — ${payload.customerName} (${formatMoney(payload.total, settings.currency)})`,
+        body: `Hi ${payload.customerName},\n\nYour ${payload.orderSource.replace('_', ' ')} order has been created.\nTotal Amount: ${formatMoney(payload.total, settings.currency)}\nPayment Status: ${payload.paymentStatus} (${payload.paymentMethod})\nOrder Status: ${payload.status}\n${payload.customerGstin ? `GSTIN: ${payload.customerGstin}\n` : ''}\n${emailSettings.signature}`,
+        event: 'order_placed',
+        triggerKey: 'orderPlaced',
+        ccAdmin: true
+      });
       toast('Offline order created & stock updated live!', 'success');
     } catch (err: any) { toast(err.message, 'error'); }
   };
@@ -1149,7 +1215,7 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
             <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-hidden">
               <div className="flex items-center justify-between border-b border-[#e5dfd5] px-5 py-3.5">
                 <h3 className="text-sm font-bold">All Partner Vendors ({activeVendors.length})</h3>
-                <button onClick={() => setEditingVendor({ name: '', contactPerson: '', email: '', phone: '', city: '', specialty: '', commissionPercent: 12, status: 'ACTIVE', upiRef: '', pendingPayout: 0 })} className="rounded-lg bg-[#b8864b] px-3 py-1.5 text-xs font-semibold text-white cursor-pointer">+ Create Vendor</button>
+                <button onClick={() => setEditingVendor({ name: '', contactPerson: '', email: '', phone: '', city: '', address: '', gstin: '', pan: '', stateName: '', stateCode: '', pincode: '', specialty: '', commissionPercent: 12, status: 'ACTIVE', upiRef: '', pendingPayout: 0 })} className="rounded-lg bg-[#b8864b] px-3 py-1.5 text-xs font-semibold text-white cursor-pointer">+ Create Vendor</button>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
@@ -1159,16 +1225,17 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
                       const itemCount = allProducts.filter((p) => p.vendorId === v.id).length;
                       return (
                         <tr key={v.id}>
-                          <td className="p-3"><strong>{v.name}</strong><div className="text-[#7a7f84]">{v.city} • {v.specialty}</div></td>
+                          <td className="p-3"><strong>{v.name}</strong><div className="text-[#7a7f84]">{v.city} • {v.specialty}</div>{v.gstin && <div className="font-mono text-[10px] text-[#926632]">GST: {v.gstin}</div>}</td>
                           <td className="p-3">{v.contactPerson}<div className="text-[#7a7f84]">{v.email} • {v.phone}</div></td>
                           <td className="p-3"><button onClick={() => { setSelectedVendorFilter(v.id); setView('vendor-items'); }} className="font-bold text-[#926632] hover:underline">{itemCount} items →</button></td>
                           <td className="p-3">{v.commissionPercent}%</td>
                           <td className="p-3 font-bold">{formatMoney(v.pendingPayout, settings.currency)}</td>
                           <td className="p-3"><Badge value={v.status} /></td>
                           <td className="p-3 flex gap-1.5 flex-wrap">
-                            {v.pendingPayout > 0 && <button onClick={() => settleVendor(v.id)} className="rounded bg-emerald-50 border border-emerald-200 px-2 py-1 font-bold text-emerald-700">Settle</button>}
-                            <button onClick={() => setEditingVendor(v)} className="rounded border border-[#e5dfd5] p-1.5"><Pencil className="h-3.5 w-3.5" /></button>
-                            <button onClick={() => deleteVendor(v.id)} className="rounded border border-red-200 bg-red-50 p-1.5 text-red-700"><Trash2 className="h-3.5 w-3.5" /></button>
+                            {v.pendingPayout > 0 && <button onClick={() => settleVendor(v.id)} className="rounded bg-emerald-50 border border-emerald-200 px-2 py-1 font-bold text-emerald-700 cursor-pointer">Settle</button>}
+                            <button title="Generate Vendor Invoice / Statement" onClick={() => setActiveDoc(vendorToBillingDoc(v, 'TAX_INVOICE', settings.taxRate || 18, invoiceTemplate.stateCode || '06'))} className="inline-flex items-center gap-1 rounded border border-[#e5dfd5] bg-white px-2 py-1 font-semibold hover:bg-[#faf8f4] cursor-pointer"><Printer className="h-3.5 w-3.5" /> Invoice</button>
+                            <button onClick={() => setEditingVendor(v)} className="rounded border border-[#e5dfd5] p-1.5 cursor-pointer"><Pencil className="h-3.5 w-3.5" /></button>
+                            <button onClick={() => deleteVendor(v.id)} className="rounded border border-red-200 bg-red-50 p-1.5 text-red-700 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
                           </td>
                         </tr>
                       );
@@ -1353,7 +1420,7 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
                   <tbody className="divide-y divide-[#efeae1]">
                     {filteredCustomers.map((u) => (
                       <tr key={u.id}>
-                        <td className="p-3"><strong>{u.name}</strong><div className="text-[#7a7f84]">{u.email}</div>{u.notes && <div className="text-[11px] text-[#926632]">{u.notes}</div>}</td>
+                        <td className="p-3"><strong>{u.name}</strong>{u.companyName && <span className="ml-1 text-[#4e5358]">({u.companyName})</span>}<div className="text-[#7a7f84]">{u.email}</div>{u.gstin && <div className="font-mono text-[10px] text-[#926632]">GST: {u.gstin}</div>}{u.notes && <div className="text-[11px] text-[#926632]">{u.notes}</div>}</td>
                         <td className="p-3">{u.city || '—'} • {u.phone || '—'}</td>
                         <td className="p-3"><Badge value={u.source || 'ONLINE'} /></td>
                         <td className="p-3">{u.totalOrders || 0} ({formatMoney(u.totalSpent || 0, settings.currency)})</td>
@@ -1567,11 +1634,11 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
                           <td className="p-3"><Badge value={o.orderSource || 'ONLINE'} /></td>
                           <td className="p-3"><strong>{o.customerName}</strong><div className="text-[#7a7f84]">{o.customerPhone || o.customerEmail}</div>{o.customerGstin && <div className="font-mono text-[10px] text-[#926632]">GST: {o.customerGstin}</div>}</td>
                           <td className="p-3 font-bold">{formatMoney(o.total, settings.currency)}</td>
-                          <td className="p-3"><select disabled={!can('orders.manage')} value={o.paymentStatus} onChange={async (e) => { const v = e.target.value as Order['paymentStatus']; if (!demoMode) await apiRequest(`/api/orders/${o.id}`, { method: 'PATCH', body: JSON.stringify({ paymentStatus: v }) }); else setLocalOrders((p) => p.map((x) => x.id === o.id ? { ...x, paymentStatus: v } : x)); logActivity(`Changed payment status of ${o.orderNumber} to ${v}`, 'orders'); toast('Updated', 'success'); }} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs disabled:opacity-60">{['PENDING', 'PARTIAL', 'PAID', 'REFUNDED'].map((s) => <option key={s}>{s}</option>)}</select></td>
-                          <td className="p-3"><select disabled={!can('orders.manage')} value={o.status} onChange={async (e) => { const v = e.target.value as Order['status']; if (!demoMode) await apiRequest(`/api/orders/${o.id}`, { method: 'PATCH', body: JSON.stringify({ status: v }) }); else setLocalOrders((p) => p.map((x) => x.id === o.id ? { ...x, status: v } : x)); logActivity(`Changed status of ${o.orderNumber} to ${v}`, 'orders'); toast('Updated', 'success'); }} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs disabled:opacity-60">{['PENDING', 'CONFIRMED', 'MANUFACTURING', 'SHIPPED', 'DELIVERED', 'CANCELLED'].map((s) => <option key={s}>{s}</option>)}</select></td>
+                          <td className="p-3"><select disabled={!can('orders.manage')} value={o.paymentStatus} onChange={async (e) => { const v = e.target.value as Order['paymentStatus']; if (!demoMode) await apiRequest(`/api/orders/${o.id}`, { method: 'PATCH', body: JSON.stringify({ paymentStatus: v }) }); else setLocalOrders((p) => p.map((x) => x.id === o.id ? { ...x, paymentStatus: v } : x)); logActivity(`Changed payment status of ${o.orderNumber} to ${v}`, 'orders'); sendStatusEmail({ toEmail: o.customerEmail, subject: `Payment Update — ${o.orderNumber} (${v})`, body: `Hi ${o.customerName},\n\nPayment status for order ${o.orderNumber} is now ${v}.\nOrder Total: ${formatMoney(o.total, settings.currency)}\n\n${emailSettings.signature}`, event: 'payment_status', triggerKey: 'paymentStatusChanged' }); toast('Updated & emailed', 'success'); }} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs disabled:opacity-60">{['PENDING', 'PARTIAL', 'PAID', 'REFUNDED'].map((s) => <option key={s}>{s}</option>)}</select></td>
+                          <td className="p-3"><select disabled={!can('orders.manage')} value={o.status} onChange={async (e) => { const v = e.target.value as Order['status']; if (!demoMode) await apiRequest(`/api/orders/${o.id}`, { method: 'PATCH', body: JSON.stringify({ status: v }) }); else setLocalOrders((p) => p.map((x) => x.id === o.id ? { ...x, status: v } : x)); logActivity(`Changed status of ${o.orderNumber} to ${v}`, 'orders'); sendStatusEmail({ toEmail: o.customerEmail, subject: `Order Status Update — ${o.orderNumber} is now ${v}`, body: `Hi ${o.customerName},\n\nYour order ${o.orderNumber} status has been updated to: ${v}.\n\n${emailSettings.signature}`, event: 'order_status', triggerKey: 'orderStatusChanged' }); toast('Updated & emailed', 'success'); }} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs disabled:opacity-60">{['PENDING', 'CONFIRMED', 'MANUFACTURING', 'SHIPPED', 'DELIVERED', 'CANCELLED'].map((s) => <option key={s}>{s}</option>)}</select></td>
                           <td className="p-3">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <button title="Invoice / E-Way Bill" onClick={() => setActiveDoc(orderToBillingDoc(o, 'TAX_INVOICE', settings.taxRate || 18))} className="inline-flex items-center gap-1 rounded border border-[#e5dfd5] bg-white px-2.5 py-1 font-semibold hover:bg-[#faf8f4] cursor-pointer"><Printer className="h-3.5 w-3.5" /> Invoice / E-Way</button>
+                              <button title="Invoice / E-Way Bill (auto-fills Customer GSTIN & Address)" onClick={() => { const cust = activeUsers.find((u) => u.id === o.userId || u.email.toLowerCase() === o.customerEmail.toLowerCase()); setActiveDoc(orderToBillingDoc(o, 'TAX_INVOICE', settings.taxRate || 18, cust, invoiceTemplate.stateCode || '06')); }} className="inline-flex items-center gap-1 rounded border border-[#e5dfd5] bg-white px-2.5 py-1 font-semibold hover:bg-[#faf8f4] cursor-pointer"><Printer className="h-3.5 w-3.5" /> Invoice / E-Way</button>
                               {can('orders.manage') && (
                                 <button title="Edit order" onClick={() => { setEditingOrder(o); setShowOfflineOrder(true); }} className="rounded border border-[#e5dfd5] bg-white p-1.5 hover:bg-[#faf8f4] cursor-pointer"><Pencil className="h-3.5 w-3.5" /></button>
                               )}
@@ -1727,9 +1794,11 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
             <form onSubmit={async (e) => { e.preventDefault(); if (!demoMode) await apiRequest('/api/store/settings', { method: 'PATCH', body: JSON.stringify(settingsDraft) }); setLocalSettings(settingsDraft); toast('Settings saved!', 'success'); }} className="max-w-2xl rounded-xl border border-[#e5dfd5] bg-white p-6 space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-3"><label className="block"><span className="font-bold text-[#7a7f84]">Store Name</span><input value={settingsDraft.storeName} onChange={(e) => setSettingsDraft({ ...settingsDraft, storeName: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label><label className="block"><span className="font-bold text-[#7a7f84]">GST / Tax (%)</span><input type="number" value={settingsDraft.taxRate} onChange={(e) => setSettingsDraft({ ...settingsDraft, taxRate: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label></div>
               <div className="grid grid-cols-2 gap-3"><label className="block"><span className="font-bold text-[#7a7f84]">Shipping Fee</span><input type="number" value={settingsDraft.shippingFee} onChange={(e) => setSettingsDraft({ ...settingsDraft, shippingFee: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label><label className="block"><span className="font-bold text-[#7a7f84]">Free Ship Above</span><input type="number" value={settingsDraft.freeShippingThreshold} onChange={(e) => setSettingsDraft({ ...settingsDraft, freeShippingThreshold: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label></div>
-              <div className="flex gap-2"><button type="submit" className="rounded-lg bg-[#b8864b] px-5 py-2 font-semibold text-white">Save Settings</button>{demoMode && <button type="button" onClick={resetDemoDatabase} className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 font-semibold text-red-700">Reset Demo Data</button>}</div>
+              <div className="flex flex-wrap gap-2"><button type="submit" className="rounded-lg bg-[#b8864b] px-5 py-2 font-semibold text-white cursor-pointer">Save Settings</button><button type="button" onClick={() => setView('email-settings')} className="rounded-lg border border-[#b8864b] bg-white px-4 py-2 font-semibold text-[#926632] cursor-pointer">Configure Company Email & Alerts →</button>{demoMode && <button type="button" onClick={resetDemoDatabase} className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 font-semibold text-red-700 cursor-pointer">Reset Demo Data</button>}</div>
             </form>
           )}
+
+          {view === 'email-settings' && can('settings.manage') && <EmailSettingsPanel />}
 
           {view === 'audit-logs' && can('audit.view') && (() => {
             const now = Date.now();
@@ -1886,19 +1955,27 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
 
       {editingCustomer && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-4">
-          <form onSubmit={saveCustomer} className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl space-y-3 text-xs">
+          <form onSubmit={saveCustomer} className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl space-y-3 text-xs">
             <h3 className="font-display text-2xl font-bold">{editingCustomer.id ? 'Edit Customer' : 'Add Offline / Manual Customer'}</h3>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="block"><span className="font-bold text-[#7a7f84]">Full Name *</span><input required value={editingCustomer.name || ''} onChange={(e) => setEditingCustomer({ ...editingCustomer, name: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
               <label className="block"><span className="font-bold text-[#7a7f84]">Phone Number *</span><input required value={editingCustomer.phone || ''} onChange={(e) => setEditingCustomer({ ...editingCustomer, phone: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+              <label className="block"><span className="font-bold text-[#7a7f84]">Company / Business Name</span><input placeholder="Optional" value={editingCustomer.companyName || ''} onChange={(e) => setEditingCustomer({ ...editingCustomer, companyName: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+              <label className="block"><span className="font-bold text-[#7a7f84]">GSTIN / GST No.</span><input placeholder="e.g. 06AABCA1234F1Z5" value={editingCustomer.gstin || ''} onChange={(e) => setEditingCustomer({ ...editingCustomer, gstin: e.target.value.toUpperCase() })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 font-mono uppercase" /></label>
+              <label className="block"><span className="font-bold text-[#7a7f84]">PAN Number</span><input placeholder="Optional" value={editingCustomer.pan || ''} onChange={(e) => setEditingCustomer({ ...editingCustomer, pan: e.target.value.toUpperCase() })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 font-mono uppercase" /></label>
               <label className="block"><span className="font-bold text-[#7a7f84]">Email (optional)</span><input type="email" placeholder="Auto-generated if blank" value={editingCustomer.email || ''} onChange={(e) => setEditingCustomer({ ...editingCustomer, email: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
               <label className="block"><span className="font-bold text-[#7a7f84]">City</span><input value={editingCustomer.city || ''} onChange={(e) => setEditingCustomer({ ...editingCustomer, city: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+              <label className="block"><span className="font-bold text-[#7a7f84]">State & Code</span><div className="mt-1 flex gap-1.5"><input placeholder="State" value={editingCustomer.stateName || ''} onChange={(e) => setEditingCustomer({ ...editingCustomer, stateName: e.target.value })} className="w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-2.5 py-2" /><input placeholder="06" value={editingCustomer.stateCode || ''} onChange={(e) => setEditingCustomer({ ...editingCustomer, stateCode: e.target.value })} className="w-12 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-2 py-2 text-center font-mono" /></div></label>
+              <label className="block"><span className="font-bold text-[#7a7f84]">Pincode</span><input placeholder="122002" value={editingCustomer.pincode || ''} onChange={(e) => setEditingCustomer({ ...editingCustomer, pincode: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 font-mono" /></label>
               <label className="block"><span className="font-bold text-[#7a7f84]">Acquisition Source</span><select value={editingCustomer.source || 'OFFLINE_STORE'} onChange={(e) => setEditingCustomer({ ...editingCustomer, source: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 font-semibold"><option value="OFFLINE_STORE">Offline / Walk-in</option><option value="PHONE_CALL">Phone Call</option><option value="WHATSAPP">WhatsApp</option><option value="REFERRAL">Referral</option><option value="ONLINE">Website / Online</option><option value="OTHER">Other</option></select></label>
-              <label className="block"><span className="font-bold text-[#7a7f84]">Status</span><select value={editingCustomer.status || 'ACTIVE'} onChange={(e) => setEditingCustomer({ ...editingCustomer, status: e.target.value as User['status'] })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2"><option value="ACTIVE">ACTIVE</option><option value="VIP">VIP</option><option value="BLOCKED">BLOCKED</option></select></label>
             </div>
-            <label className="block"><span className="font-bold text-[#7a7f84]">Address</span><input value={editingCustomer.address || ''} onChange={(e) => setEditingCustomer({ ...editingCustomer, address: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
-            <label className="block"><span className="font-bold text-[#7a7f84]">Login Password (optional, default user123)</span><input type="password" minLength={6} value={editingCustomer.password || ''} onChange={(e) => setEditingCustomer({ ...editingCustomer, password: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+            <label className="block"><span className="font-bold text-[#7a7f84]">Billing / Delivery Address</span><input value={editingCustomer.address || ''} onChange={(e) => setEditingCustomer({ ...editingCustomer, address: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="block"><span className="font-bold text-[#7a7f84]">Status</span><select value={editingCustomer.status || 'ACTIVE'} onChange={(e) => setEditingCustomer({ ...editingCustomer, status: e.target.value as User['status'] })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2"><option value="ACTIVE">ACTIVE</option><option value="VIP">VIP</option><option value="BLOCKED">BLOCKED</option></select></label>
+              <label className="block"><span className="font-bold text-[#7a7f84]">Password (optional, default user123)</span><input type="password" minLength={6} value={editingCustomer.password || ''} onChange={(e) => setEditingCustomer({ ...editingCustomer, password: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+            </div>
             <label className="block"><span className="font-bold text-[#7a7f84]">Notes / Requirements</span><textarea rows={2} value={editingCustomer.notes || ''} onChange={(e) => setEditingCustomer({ ...editingCustomer, notes: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+            <p className="text-[10px] text-[#2e6b4f] font-medium">GSTIN, Company Name, Address, State & Pincode automatically populate on all Invoices & E-Way Bills for this customer.</p>
             <div className="flex justify-end gap-2 pt-1">
               <button type="button" onClick={() => setEditingCustomer(null)} className="rounded-lg border border-[#e5dfd5] px-4 py-2 font-semibold cursor-pointer">Cancel</button>
               <button type="submit" className="rounded-lg bg-[#b8864b] px-4 py-2 font-semibold text-white hover:bg-[#926632] cursor-pointer">{editingCustomer.id ? 'Save Customer' : 'Add Customer'}</button>
@@ -1920,20 +1997,26 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
 
       {editingVendor && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-4">
-          <form onSubmit={saveVendor} className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl space-y-3 text-xs">
+          <form onSubmit={saveVendor} className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl space-y-3 text-xs">
             <h3 className="font-display text-2xl font-bold">{editingVendor.id ? 'Modify Vendor' : 'Create Vendor'}</h3>
             <div className="grid grid-cols-2 gap-3">
               <input required placeholder="Company Name *" value={editingVendor.name || ''} onChange={(e) => setEditingVendor({ ...editingVendor, name: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
               <input placeholder="Contact Person" value={editingVendor.contactPerson || ''} onChange={(e) => setEditingVendor({ ...editingVendor, contactPerson: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
               <input required type="email" placeholder="Email *" value={editingVendor.email || ''} onChange={(e) => setEditingVendor({ ...editingVendor, email: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
               <input placeholder="Phone" value={editingVendor.phone || ''} onChange={(e) => setEditingVendor({ ...editingVendor, phone: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
+              <input placeholder="GSTIN / GST No." value={editingVendor.gstin || ''} onChange={(e) => setEditingVendor({ ...editingVendor, gstin: e.target.value.toUpperCase() })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 font-mono uppercase" />
+              <input placeholder="PAN Number" value={editingVendor.pan || ''} onChange={(e) => setEditingVendor({ ...editingVendor, pan: e.target.value.toUpperCase() })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 font-mono uppercase" />
               <input placeholder="City" value={editingVendor.city || ''} onChange={(e) => setEditingVendor({ ...editingVendor, city: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
+              <div className="flex gap-1.5"><input placeholder="State" value={editingVendor.stateName || ''} onChange={(e) => setEditingVendor({ ...editingVendor, stateName: e.target.value })} className="w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-2.5 py-2" /><input placeholder="Code" value={editingVendor.stateCode || ''} onChange={(e) => setEditingVendor({ ...editingVendor, stateCode: e.target.value })} className="w-14 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-2 py-2 text-center font-mono" /></div>
+              <input placeholder="Pincode" value={editingVendor.pincode || ''} onChange={(e) => setEditingVendor({ ...editingVendor, pincode: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 font-mono" />
               <input placeholder="Specialty" value={editingVendor.specialty || ''} onChange={(e) => setEditingVendor({ ...editingVendor, specialty: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
               <input type="number" placeholder="Commission %" value={editingVendor.commissionPercent ?? 12} onChange={(e) => setEditingVendor({ ...editingVendor, commissionPercent: Number(e.target.value) })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
               <select value={editingVendor.status || 'ACTIVE'} onChange={(e) => setEditingVendor({ ...editingVendor, status: e.target.value as Vendor['status'] })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2"><option value="ACTIVE">ACTIVE</option><option value="PENDING">PENDING</option><option value="PAUSED">PAUSED</option></select>
             </div>
+            <input placeholder="Full Billing Address" value={editingVendor.address || ''} onChange={(e) => setEditingVendor({ ...editingVendor, address: e.target.value })} className="w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
             <input placeholder="UPI / Bank Reference" value={editingVendor.upiRef || ''} onChange={(e) => setEditingVendor({ ...editingVendor, upiRef: e.target.value })} className="w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-            <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditingVendor(null)} className="rounded-lg border border-[#e5dfd5] px-4 py-2 font-semibold">Cancel</button><button type="submit" className="rounded-lg bg-[#b8864b] px-4 py-2 font-semibold text-white">Save Vendor</button></div>
+            <p className="text-[10px] text-[#2e6b4f] font-medium">Vendor GSTIN, Address & State automatically populate when creating a Vendor Invoice / Statement.</p>
+            <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditingVendor(null)} className="rounded-lg border border-[#e5dfd5] px-4 py-2 font-semibold cursor-pointer">Cancel</button><button type="submit" className="rounded-lg bg-[#b8864b] px-4 py-2 font-semibold text-white cursor-pointer">Save Vendor</button></div>
           </form>
         </div>
       )}
@@ -2044,6 +2127,16 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
               return exists ? prev.map((x) => (x.id === saved.id || x.docNumber === saved.docNumber ? saved : x)) : [saved, ...prev];
             });
             logActivity(`Saved ${DOC_TYPE_META[saved.docType].label} ${saved.docNumber} (${saved.customerName || 'Customer'})`, 'billing');
+            if (saved.customerEmail) {
+              sendStatusEmail({
+                toEmail: saved.customerEmail,
+                subject: `${DOC_TYPE_META[saved.docType].label} Ready — ${saved.docNumber}`,
+                body: `Hi ${saved.customerName},\n\nYour ${DOC_TYPE_META[saved.docType].label} (${saved.docNumber}) has been generated for ${formatMoney(saved.total, settings.currency)}.\n${saved.ewayBillNo ? `E-Way Bill No: ${saved.ewayBillNo}\n` : ''}${saved.customerGstin ? `GSTIN: ${saved.customerGstin}\n` : ''}\n${emailSettings.signature}`,
+                event: 'invoice_generated',
+                triggerKey: 'invoiceGenerated',
+                ccAdmin: true
+              });
+            }
             toast(`${DOC_TYPE_META[saved.docType].label} ${saved.docNumber} saved!`, 'success');
             setActiveDoc(saved);
           }}

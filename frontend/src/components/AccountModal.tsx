@@ -26,6 +26,12 @@ export default function AccountModal({
   const [password, setPassword] = useState('');
   const [phone, setPhone] = useState('');
   const [city, setCity] = useState('');
+  const [companyName, setCompanyName] = useState('');
+  const [gstin, setGstin] = useState('');
+  const [address, setAddress] = useState('');
+  const [stateName, setStateName] = useState('');
+  const [stateCode, setStateCode] = useState('');
+  const [pincode, setPincode] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -43,7 +49,7 @@ export default function AccountModal({
     setBusy(true);
     try {
       if (mode === 'register') {
-        const u = await register({ name, email, password, phone, city });
+        const u = await register({ name, email, password, phone, city, companyName, gstin, address, stateName, stateCode, pincode });
         toast(`Welcome to ${settings.storeName}, ${u.name}!`, 'success');
         onClose();
       } else {
@@ -169,8 +175,16 @@ export default function AccountModal({
                   <>
                     <input value={name} onChange={(e) => setName(e.target.value)} required placeholder="Full Name *" className="w-full rounded-xl border border-[#e5dfd5] bg-[#faf8f4] px-3.5 py-2.5 text-sm outline-none focus:border-[#b8864b]" />
                     <div className="grid grid-cols-2 gap-2.5">
-                      <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone" className="w-full rounded-xl border border-[#e5dfd5] bg-[#faf8f4] px-3.5 py-2.5 text-sm outline-none focus:border-[#b8864b]" />
+                      <input value={phone} onChange={(e) => setPhone(e.target.value)} required placeholder="Phone *" className="w-full rounded-xl border border-[#e5dfd5] bg-[#faf8f4] px-3.5 py-2.5 text-sm outline-none focus:border-[#b8864b]" />
                       <input value={city} onChange={(e) => setCity(e.target.value)} placeholder="City" className="w-full rounded-xl border border-[#e5dfd5] bg-[#faf8f4] px-3.5 py-2.5 text-sm outline-none focus:border-[#b8864b]" />
+                    </div>
+                    <input value={companyName} onChange={(e) => setCompanyName(e.target.value)} placeholder="Company / Business Name (optional)" className="w-full rounded-xl border border-[#e5dfd5] bg-[#faf8f4] px-3.5 py-2.5 text-sm outline-none focus:border-[#b8864b]" />
+                    <input value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} placeholder="GSTIN / GST No. (optional — auto-fills on invoice)" className="w-full rounded-xl border border-[#e5dfd5] bg-[#faf8f4] px-3.5 py-2.5 text-sm font-mono uppercase outline-none focus:border-[#b8864b]" />
+                    <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Billing / Delivery Address (optional)" className="w-full rounded-xl border border-[#e5dfd5] bg-[#faf8f4] px-3.5 py-2.5 text-sm outline-none focus:border-[#b8864b]" />
+                    <div className="grid grid-cols-3 gap-2">
+                      <input value={stateName} onChange={(e) => setStateName(e.target.value)} placeholder="State" className="rounded-xl border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 text-xs outline-none focus:border-[#b8864b]" />
+                      <input value={stateCode} onChange={(e) => setStateCode(e.target.value)} placeholder="Code (06)" className="rounded-xl border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 text-xs font-mono outline-none focus:border-[#b8864b]" />
+                      <input value={pincode} onChange={(e) => setPincode(e.target.value)} placeholder="Pincode" className="rounded-xl border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 text-xs font-mono outline-none focus:border-[#b8864b]" />
                     </div>
                   </>
                 )}

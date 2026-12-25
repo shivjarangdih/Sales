@@ -107,11 +107,13 @@ export default function OfflineOrderModal({
     setSelectedUserId(id);
     const c = customers.find((u) => u.id === id);
     if (c) {
-      setCustomerName(c.name);
+      setCustomerName(c.companyName ? `${c.companyName} (${c.name})` : c.name);
       setCustomerEmail(c.email);
       setCustomerPhone(c.phone || '');
+      setCustomerGstin((c.gstin || '').toUpperCase());
       setCustomerCity(c.city || '');
-      setShippingAddress(c.address || c.city || '');
+      const fullAddr = [c.address, c.city, c.stateName, c.pincode].filter(Boolean).join(', ');
+      setShippingAddress(fullAddr || c.address || c.city || '');
     }
   };
 
