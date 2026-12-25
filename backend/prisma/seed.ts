@@ -51,12 +51,18 @@ async function main() {
   }
 
   const adminHash = await bcrypt.hash('admin123', 10);
+  const managerHash = await bcrypt.hash('manager123', 10);
+  const supervisorHash = await bcrypt.hash('supervisor123', 10);
+  const telecallerHash = await bcrypt.hash('telecaller123', 10);
   const designerHash = await bcrypt.hash('designer123', 10);
   const vendorHash = await bcrypt.hash('vendor123', 10);
   const userHash = await bcrypt.hash('user123', 10);
 
   const users = [
     { id: 'usr-admin', name: 'Shiv Admin', email: 'admin@adityadecor.in', passwordHash: adminHash, role: 'ADMIN' as const, status: 'ACTIVE' as const, phone: '+91 98200 44120', city: 'Gurugram' },
+    { id: 'usr-manager', name: 'Rohan Manager', email: 'manager@adityadecor.in', passwordHash: managerHash, role: 'MANAGER' as const, status: 'ACTIVE' as const, phone: '+91 98200 44122', city: 'Gurugram' },
+    { id: 'usr-supervisor', name: 'Kavita Supervisor', email: 'supervisor@adityadecor.in', passwordHash: supervisorHash, role: 'SUPERVISOR' as const, status: 'ACTIVE' as const, phone: '+91 98200 44123', city: 'Noida' },
+    { id: 'usr-telecaller', name: 'Neha Telecaller', email: 'telecaller@adityadecor.in', passwordHash: telecallerHash, role: 'TELECALLER' as const, status: 'ACTIVE' as const, phone: '+91 98200 44124', city: 'Delhi' },
     { id: 'usr-designer', name: 'Aarav Designer', email: 'designer@adityadecor.in', passwordHash: designerHash, role: 'DESIGNER' as const, status: 'ACTIVE' as const, phone: '+91 98200 44121', city: 'Mumbai' },
     { id: 'usr-vendor', name: 'Rajesh Kulkarni', email: 'vendor@adityadecor.in', passwordHash: vendorHash, role: 'VENDOR' as const, status: 'ACTIVE' as const, phone: '+91 98111 22345', city: 'Pune', vendorId: 'vnd-1' },
     { id: 'usr-1', name: 'Priya Sharma', email: 'priya@example.com', passwordHash: userHash, role: 'CUSTOMER' as const, status: 'VIP' as const, phone: '+91 98102 55411', city: 'New Delhi', totalOrders: 1, totalSpent: 392350 },

@@ -10,12 +10,14 @@ import type {
   Product,
   Promotion,
   Review,
+  RolePermissionsMap,
   StoreSetting,
   User,
   Vendor,
   VendorQuote
 } from '../types';
 import { apiRequest, getToken, setToken, isApiConfigured } from '../lib/api';
+import { DEFAULT_ROLE_PERMISSIONS } from '../lib/permissions';
 import {
   DEMO_CATEGORIES,
   DEMO_CONTACTS,
@@ -53,6 +55,7 @@ interface StoreContextValue {
   contacts: ContactQuery[];
   vendorQuotes: VendorQuote[];
   localUsers: StoredUser[];
+  rolePermissions: RolePermissionsMap;
   user: User | null;
   cart: CartItem[];
   wishlist: string[];
@@ -70,6 +73,7 @@ interface StoreContextValue {
   logout: () => void;
   refreshStore: () => Promise<void>;
   savePageContent: (next: PageContent) => Promise<void>;
+  saveRolePermissions: (next: RolePermissionsMap) => Promise<void>;
   recordDemoOrder: (order: Order) => void;
   setLocalProducts: React.Dispatch<React.SetStateAction<Product[]>>;
   setLocalSettings: React.Dispatch<React.SetStateAction<StoreSetting>>;
@@ -94,6 +98,9 @@ const RT_CHANNEL = 'aditya_decor_realtime_v4';
 
 const DEFAULT_PASSWORDS: Record<string, string> = {
   'admin@adityadecor.in': 'admin123',
+  'manager@adityadecor.in': 'manager123',
+  'supervisor@adityadecor.in': 'supervisor123',
+  'telecaller@adityadecor.in': 'telecaller123',
   'designer@adityadecor.in': 'designer123',
   'vendor@adityadecor.in': 'vendor123',
   'priya@example.com': 'user123',
@@ -104,6 +111,18 @@ const SEEDED_USERS: StoredUser[] = DEMO_USERS.map((u) => ({
   ...u,
   password: DEFAULT_PASSWORDS[u.email.toLowerCase()] || 'user123'
 }));
+
+function loadInitialUsers(): StoredUser[] {
+  const saved = loadLocal<StoredUser[]>('users', SEEDED_USERS);
+  const existingEmails = new Set(saved.map((u) => u.email.toLowerCase()));
+  const missing = SEEDED_USERS.filter((u) => !existingEmails.has(u.email.toLowerCase()));
+  return missing.length > 0 ? [...saved, ...missing] : saved;
+}
+
+function loadInitialRolePerms(): RolePermissionsMap {
+  const saved = loadLocal<Partial<RolePermissionsMap>>('rolePermissions', DEFAULT_ROLE_PERMISSIONS);
+  return { ...DEFAULT_ROLE_PERMISSIONS, ...saved };
+}
 
 function loadLocal<T>(key: string, fallback: T): T {
   try {
@@ -129,7 +148,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [vendors, setVendors] = useState<Vendor[]>(() => loadLocal('vendors', DEMO_VENDORS));
   const [contacts, setContacts] = useState<ContactQuery[]>(() => loadLocal('contacts', DEMO_CONTACTS));
   const [vendorQuotes, setVendorQuotes] = useState<VendorQuote[]>(() => loadLocal('vendorQuotes', DEMO_VENDOR_QUOTES));
-  const [localUsers, setLocalUsers] = useState<StoredUser[]>(() => loadLocal('users', SEEDED_USERS));
+  const [localUsers, setLocalUsers] = useState<StoredUser[]>(() => loadInitialUsers());
+  const [rolePermissions, setRolePermissions] = useState<RolePermissionsMap>(() => loadInitialRolePerms());
   const [demoOrders, setDemoOrders] = useState<Order[]>(() => loadLocal('orders', DEMO_ORDERS));
   const [user, setUser] = useState<User | null>(() => {
     try {
@@ -164,6 +184,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (parsed.contacts) setContacts(parsed.contacts);
     if (parsed.vendorQuotes) setVendorQuotes(parsed.vendorQuotes);
     if (parsed.users) setLocalUsers(parsed.users);
+    if (parsed.rolePermissions) setRolePermissions({ ...DEFAULT_ROLE_PERMISSIONS, ...parsed.rolePermissions });
     if (parsed.orders) setDemoOrders(parsed.orders);
     setTimeout(() => { applyingRemote.current = false; }, 50);
   }, []);
@@ -187,7 +208,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (!demoMode || applyingRemote.current) return;
     const snapshot = {
       settings, pageContent, promotions, categories, products, coupons,
-      reviews, vendors, contacts, vendorQuotes, users: localUsers, orders: demoOrders,
+      reviews, vendors, contacts, vendorQuotes, users: localUsers, rolePermissions, orders: demoOrders,
       _ts: Date.now()
     };
     try {
@@ -196,7 +217,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore quota error
     }
-  }, [demoMode, settings, pageContent, promotions, categories, products, coupons, reviews, vendors, contacts, vendorQuotes, localUsers, demoOrders]);
+  }, [demoMode, settings, pageContent, promotions, categories, products, coupons, reviews, vendors, contacts, vendorQuotes, localUsers, rolePermissions, demoOrders]);
+
+  // Keep active user's role & customPermissions in sync when Admin edits them live
+  useEffect(() => {
+    if (!demoMode || !user) return;
+    const latest = localUsers.find((u) => u.id === user.id);
+    if (!latest) return;
+    const { password: _, ...safe } = latest;
+    if (
+      safe.role !== user.role ||
+      safe.status !== user.status ||
+      safe.name !== user.name ||
+      safe.vendorId !== user.vendorId ||
+      JSON.stringify(safe.customPermissions ?? null) !== JSON.stringify(user.customPermissions ?? null)
+    ) {
+      setUser(safe);
+    }
+  }, [demoMode, localUsers, user]);
 
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
@@ -265,6 +303,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     refreshStore();
     if (isApiConfigured() && getToken()) {
       apiRequest<User>('/api/auth/me').then((u) => setUser(u)).catch(() => setToken(null));
+      apiRequest<Partial<RolePermissionsMap>>('/api/users/role-permissions')
+        .then((rp) => { if (rp) setRolePermissions({ ...DEFAULT_ROLE_PERMISSIONS, ...rp }); })
+        .catch(() => { /* ignore for customer role */ });
     }
   }, [refreshStore]);
 
@@ -402,6 +443,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setPageContent(next);
   };
 
+  const saveRolePermissions = async (next: RolePermissionsMap) => {
+    if (!demoMode && isApiConfigured()) {
+      await apiRequest('/api/users/role-permissions', {
+        method: 'PUT',
+        body: JSON.stringify(next)
+      });
+    }
+    setRolePermissions(next);
+  };
+
   const recordDemoOrder = (order: Order) => {
     setDemoOrders((prev) => [order, ...prev]);
     setProducts((prev) =>
@@ -425,6 +476,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setContacts(DEMO_CONTACTS);
     setVendorQuotes(DEMO_VENDOR_QUOTES);
     setLocalUsers(SEEDED_USERS);
+    setRolePermissions(DEFAULT_ROLE_PERMISSIONS);
     setDemoOrders(DEMO_ORDERS);
     toast('Database reset to defaults', 'success');
   };
@@ -433,10 +485,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     <StoreContext.Provider
       value={{
         loading, demoMode, settings, pageContent, promotions, categories, products, coupons, reviews,
-        vendors, contacts, vendorQuotes, localUsers,
+        vendors, contacts, vendorQuotes, localUsers, rolePermissions,
         user, cart, wishlist, toasts, demoOrders,
         toast, setCurrency, addToCart, updateCartQty, removeFromCart, clearCart, toggleWishlist,
-        login, register, logout, refreshStore, savePageContent, recordDemoOrder,
+        login, register, logout, refreshStore, savePageContent, saveRolePermissions, recordDemoOrder,
         setLocalProducts: setProducts, setLocalSettings: setSettings,
         setLocalCategories: setCategories, setLocalCoupons: setCoupons,
         setLocalReviews: setReviews, setLocalPromotions: setPromotions,

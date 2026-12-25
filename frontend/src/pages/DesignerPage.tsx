@@ -2,22 +2,23 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { LogOut, Palette, ExternalLink } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
+import { hasPerm } from '../lib/permissions';
 import PageDesignerEditor from '../components/PageDesignerEditor';
 
 export default function DesignerPage() {
-  const { user, settings, login, logout, toast } = useStore();
+  const { user, settings, rolePermissions, login, logout, toast } = useStore();
   const [email, setEmail] = useState('designer@adityadecor.in');
   const [password, setPassword] = useState('designer123');
   const [busy, setBusy] = useState(false);
 
-  const allowed = user && (user.role === 'DESIGNER' || user.role === 'ADMIN');
+  const allowed = user && (user.role === 'DESIGNER' || user.role === 'ADMIN' || hasPerm(user, rolePermissions, 'designer.edit'));
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     try {
       const u = await login(email, password);
-      if (u.role !== 'DESIGNER' && u.role !== 'ADMIN') {
+      if (u.role !== 'DESIGNER' && u.role !== 'ADMIN' && !hasPerm(u, rolePermissions, 'designer.edit')) {
         logout();
         toast('Website Designer or Admin access required.', 'error');
         return;
@@ -73,8 +74,8 @@ export default function DesignerPage() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          {user.role === 'ADMIN' && (
-            <Link to="/admin" className="rounded-lg border border-white/20 px-3 py-1.5 text-xs font-semibold hover:bg-white/10">Admin Console</Link>
+          {(user.role === 'ADMIN' || hasPerm(user, rolePermissions, 'orders.view') || hasPerm(user, rolePermissions, 'products.view') || hasPerm(user, rolePermissions, 'contacts.manage')) && (
+            <Link to="/admin" className="rounded-lg border border-white/20 px-3 py-1.5 text-xs font-semibold hover:bg-white/10">Operations Console</Link>
           )}
           <Link to="/" className="inline-flex items-center gap-1 rounded-lg border border-white/20 px-3 py-1.5 text-xs font-semibold hover:bg-white/10">
             <ExternalLink className="h-3.5 w-3.5" /> Storefront
