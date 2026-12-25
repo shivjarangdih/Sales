@@ -160,10 +160,13 @@ export const DEMO_COUPONS: Coupon[] = [
 
 export const DEMO_USERS: User[] = [
   { id: 'usr-admin', name: 'Shiv Admin', email: 'admin@adityadecor.in', role: 'ADMIN', status: 'ACTIVE', phone: '+91 98200 44120', city: 'Gurugram', vendorId: null, totalOrders: 0, totalSpent: 0 },
+  { id: 'usr-manager', name: 'Rohan Manager', email: 'manager@adityadecor.in', role: 'MANAGER', status: 'ACTIVE', phone: '+91 98200 44122', city: 'Gurugram', vendorId: null, totalOrders: 0, totalSpent: 0 },
+  { id: 'usr-supervisor', name: 'Kavita Supervisor', email: 'supervisor@adityadecor.in', role: 'SUPERVISOR', status: 'ACTIVE', phone: '+91 98200 44123', city: 'Noida', vendorId: null, totalOrders: 0, totalSpent: 0 },
+  { id: 'usr-telecaller', name: 'Neha Telecaller', email: 'telecaller@adityadecor.in', role: 'TELECALLER', status: 'ACTIVE', phone: '+91 98200 44124', city: 'Delhi', vendorId: null, totalOrders: 0, totalSpent: 0 },
   { id: 'usr-designer', name: 'Aarav Designer', email: 'designer@adityadecor.in', role: 'DESIGNER', status: 'ACTIVE', phone: '+91 98200 44121', city: 'Mumbai', vendorId: null, totalOrders: 0, totalSpent: 0 },
   { id: 'usr-vendor', name: 'Rajesh Kulkarni', email: 'vendor@adityadecor.in', role: 'VENDOR', status: 'ACTIVE', phone: '+91 98111 22345', city: 'Pune', vendorId: 'vnd-1', totalOrders: 0, totalSpent: 0 },
-  { id: 'usr-1', name: 'Priya Sharma', email: 'priya@example.com', role: 'CUSTOMER', status: 'VIP', phone: '+91 98102 55411', city: 'New Delhi', vendorId: null, totalOrders: 1, totalSpent: 392350 },
-  { id: 'usr-2', name: 'Arjun Malhotra', email: 'arjun.m@apexmalls.in', role: 'CUSTOMER', status: 'VIP', phone: '+91 98201 77882', city: 'Mumbai', vendorId: null, totalOrders: 1, totalSpent: 896800 }
+  { id: 'usr-1', name: 'Priya Sharma', email: 'priya@example.com', role: 'CUSTOMER', status: 'VIP', phone: '+91 98102 55411', city: 'New Delhi', source: 'ONLINE', vendorId: null, totalOrders: 1, totalSpent: 392350 },
+  { id: 'usr-2', name: 'Arjun Malhotra', email: 'arjun.m@apexmalls.in', role: 'CUSTOMER', status: 'VIP', phone: '+91 98201 77882', city: 'Mumbai', source: 'OFFLINE_STORE', vendorId: null, totalOrders: 1, totalSpent: 896800 }
 ];
 
 export const DEMO_ORDERS: Order[] = [
@@ -171,7 +174,7 @@ export const DEMO_ORDERS: Order[] = [
     id: 'ord-1', orderNumber: 'ORD-2026-4081', userId: 'usr-2', customerName: 'Arjun Malhotra', customerEmail: 'arjun.m@apexmalls.in', customerPhone: '+91 98201 77882',
     shippingAddress: 'Skyline Mall Atrium, Lower Parel, Mumbai 400013',
     subtotal: 795000, discount: 35000, couponCode: 'MALLPRO15', tax: 136800, shipping: 0, total: 896800,
-    paymentMethod: 'Bank Transfer / NEFT', paymentStatus: 'PAID', status: 'DELIVERED', notes: 'Nighttime crane slot confirmed.',
+    paymentMethod: 'Bank Transfer / NEFT', paymentStatus: 'PAID', status: 'DELIVERED', orderSource: 'OFFLINE_STORE', notes: 'Nighttime crane slot confirmed.',
     createdAt: new Date(Date.now() - 25 * 86400000).toISOString(),
     items: [{ productId: 'prd-2', name: 'Aurelia Mall Atrium Kiosk', color: 'Champagne & Onyx', addons: ['Backlit Acrylic Fascia'], unitPrice: 397500, qty: 2 }]
   },
@@ -179,7 +182,7 @@ export const DEMO_ORDERS: Order[] = [
     id: 'ord-2', orderNumber: 'ORD-2026-4082', userId: 'usr-1', customerName: 'Priya Sharma', customerEmail: 'priya@example.com', customerPhone: '+91 98102 55411',
     shippingAddress: '14 Gulmohar Enclave, New Delhi 110049',
     subtotal: 357000, discount: 24500, couponCode: 'WELCOME10', tax: 59850, shipping: 0, total: 392350,
-    paymentMethod: 'UPI / Card', paymentStatus: 'PAID', status: 'SHIPPED', notes: 'Flatbed dispatch from Pune yard.',
+    paymentMethod: 'UPI / Card', paymentStatus: 'PAID', status: 'SHIPPED', orderSource: 'ONLINE', notes: 'Flatbed dispatch from Pune yard.',
     createdAt: new Date(Date.now() - 8 * 86400000).toISOString(),
     items: [{ productId: 'prd-1', name: 'Veranda Sage Garden Studio', color: 'Sage Matte', addons: ['Split Inverter AC (1.5T)'], unitPrice: 357000, qty: 1 }]
   }

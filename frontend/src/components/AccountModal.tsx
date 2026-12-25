@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { X, Package, Palette, Store, LogOut, LayoutDashboard } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { formatDate, formatMoney } from '../lib/format';
+import { getPortalPath, ROLE_META } from '../lib/permissions';
 
 export type AccountTabMode = 'login' | 'register' | 'vendor';
 
@@ -49,13 +50,8 @@ export default function AccountModal({
         const u = await login(email, password);
         toast(`Welcome back, ${u.name}!`, 'success');
         onClose();
-        if (u.role === 'ADMIN') {
-          navigate('/admin');
-        } else if (u.role === 'VENDOR') {
-          navigate('/vendor');
-        } else if (u.role === 'DESIGNER') {
-          navigate('/designer');
-        }
+        const portal = getPortalPath(u);
+        if (portal !== '/') navigate(portal);
       }
     } catch (err: any) {
       toast(err.message || 'Authentication failed', 'error');
@@ -86,12 +82,12 @@ export default function AccountModal({
                 <span className="mt-2 inline-block rounded-full bg-[#f5ecdf] px-3 py-0.5 text-xs font-bold text-[#926632]">{user.role}</span>
               </div>
 
-              {user.role === 'ADMIN' && (
+              {['ADMIN', 'MANAGER', 'SUPERVISOR', 'TELECALLER'].includes(user.role) && (
                 <button
                   onClick={() => { onClose(); navigate('/admin'); }}
                   className="flex w-full items-center justify-center gap-2 rounded-full bg-[#141618] py-2.5 text-sm font-semibold text-white hover:bg-[#926632] cursor-pointer"
                 >
-                  <LayoutDashboard className="h-4 w-4" /> Open Admin Console
+                  <LayoutDashboard className="h-4 w-4" /> Open {ROLE_META[user.role].label} Console
                 </button>
               )}
 

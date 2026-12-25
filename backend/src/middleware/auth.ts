@@ -6,7 +6,7 @@ export interface AuthUser {
   id: string;
   name: string;
   email: string;
-  role: 'ADMIN' | 'DESIGNER' | 'VENDOR' | 'CUSTOMER';
+  role: 'ADMIN' | 'MANAGER' | 'SUPERVISOR' | 'TELECALLER' | 'DESIGNER' | 'VENDOR' | 'CUSTOMER';
   vendorId: string | null;
 }
 

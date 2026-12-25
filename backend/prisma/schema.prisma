@@ -9,6 +9,9 @@ datasource db {
 
 enum UserRole {
   ADMIN
+  MANAGER
+  SUPERVISOR
+  TELECALLER
   DESIGNER
   VENDOR
   CUSTOMER
@@ -154,9 +157,13 @@ model User {
   passwordHash String     @db.VarChar(255)
   role         UserRole   @default(CUSTOMER)
   status       UserStatus @default(ACTIVE)
-  phone        String     @default("") @db.VarChar(40)
-  city         String     @default("") @db.VarChar(80)
-  vendorId     String?
+  phone                 String     @default("") @db.VarChar(40)
+  city                  String     @default("") @db.VarChar(80)
+  address               String     @default("") @db.Text
+  source                String     @default("ONLINE") @db.VarChar(40)
+  notes                 String     @default("") @db.Text
+  customPermissionsJson Json?
+  vendorId              String?
   vendor       Vendor?    @relation(fields: [vendorId], references: [id], onDelete: SetNull)
   totalOrders  Int        @default(0)
   totalSpent   Decimal    @default(0.00) @db.Decimal(14, 2)
@@ -246,6 +253,7 @@ model Order {
   paymentMethod   String        @default("UPI / Card") @db.VarChar(80)
   paymentStatus   PaymentStatus @default(PENDING)
   status          OrderStatus   @default(CONFIRMED)
+  orderSource     String        @default("ONLINE") @db.VarChar(40)
   notes           String        @default("") @db.Text
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
@@ -407,4 +415,13 @@ model VendorQuote {
   @@index([vendorId])
   @@index([status])
   @@map("vendor_quotes")
+}
+
+model RolePermission {
+  role            String   @id @db.VarChar(40)
+  permissionsJson Json
+  updatedBy       String   @default("System") @db.VarChar(120)
+  updatedAt       DateTime @updatedAt
+
+  @@map("role_permissions")
 }

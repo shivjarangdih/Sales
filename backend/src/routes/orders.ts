@@ -35,7 +35,7 @@ ordersRouter.get('/mine', requireAuth, async (req, res) => {
   res.json(list.map(serialize));
 });
 
-ordersRouter.get('/', requireAuth, requireRole('ADMIN', 'VENDOR'), async (req, res) => {
+ordersRouter.get('/', requireAuth, requireRole('ADMIN', 'MANAGER', 'SUPERVISOR', 'TELECALLER', 'VENDOR'), async (req, res) => {
   const list = await prisma.order.findMany({
     where: req.user!.role === 'VENDOR'
       ? { items: { some: { product: { vendorId: req.user!.vendorId } } } }
@@ -44,6 +44,103 @@ ordersRouter.get('/', requireAuth, requireRole('ADMIN', 'VENDOR'), async (req, r
     orderBy: { createdAt: 'desc' }
   });
   res.json(list.map(serialize));
+});
+
+ordersRouter.post('/manual', requireAuth, requireRole('ADMIN', 'MANAGER', 'SUPERVISOR', 'TELECALLER'), async (req, res) => {
+  const schema = z.object({
+    userId: z.string().nullable().optional(),
+    customerName: z.string().min(2).max(120),
+    customerEmail: z.string().email().optional().or(z.literal('')),
+    customerPhone: z.string().min(5).max(40),
+    shippingAddress: z.string().min(4).max(600),
+    orderSource: z.enum(['ONLINE', 'OFFLINE_STORE', 'PHONE_CALL', 'WHATSAPP', 'REFERRAL', 'OTHER']).default('OFFLINE_STORE'),
+    paymentMethod: z.string().default('Cash'),
+    paymentStatus: z.enum(['PENDING', 'PARTIAL', 'PAID', 'REFUNDED']).default('PENDING'),
+    status: z.enum(['PENDING', 'CONFIRMED', 'MANUFACTURING', 'SHIPPED', 'DELIVERED', 'CANCELLED']).default('CONFIRMED'),
+    discount: z.number().min(0).default(0),
+    shipping: z.number().min(0).optional(),
+    taxRate: z.number().min(0).max(50).optional(),
+    couponCode: z.string().optional(),
+    notes: z.string().max(600).optional(),
+    items: z.array(z.object({
+      productId: z.string(),
+      color: z.string().default('Standard'),
+      unitPrice: z.number().min(0).optional(),
+      qty: z.number().int().positive()
+    })).min(1)
+  });
+
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: 'Invalid manual order details.' }); return; }
+  const d = parsed.data;
+  const email = d.customerEmail?.trim() ? d.customerEmail.trim().toLowerCase() : `offline-${d.customerPhone.replace(/\D/g, '') || Date.now()}@adityadecor.local`;
+
+  try {
+    const created = await prisma.$transaction(async (tx) => {
+      const settings = await tx.storeSetting.findUnique({ where: { id: 1 } });
+      let subtotal = 0;
+      const itemCreates: any[] = [];
+
+      for (const reqItem of d.items) {
+        const prod = await tx.product.findUnique({ where: { id: reqItem.productId } });
+        if (!prod) throw new Error('Selected product not found.');
+        const unitPrice = reqItem.unitPrice !== undefined ? Number(reqItem.unitPrice) : Number(prod.price);
+        subtotal += unitPrice * reqItem.qty;
+        itemCreates.push({
+          productId: prod.id,
+          name: prod.name,
+          color: reqItem.color,
+          addonsJson: [],
+          unitPrice,
+          qty: reqItem.qty
+        });
+        await tx.product.update({
+          where: { id: prod.id },
+          data: { stock: { decrement: reqItem.qty } }
+        });
+      }
+
+      const discount = Math.min(subtotal, Number(d.discount || 0));
+      const taxable = Math.max(0, subtotal - discount);
+      const effectiveTaxRate = d.taxRate !== undefined ? d.taxRate : Number(settings?.taxRate ?? 18);
+      const tax = Math.round((taxable * effectiveTaxRate) / 100);
+      const shipping = d.shipping !== undefined ? Number(d.shipping) : 0;
+      const total = taxable + tax + shipping;
+      const orderNumber = 'ORD-2026-' + Math.floor(4100 + Math.random() * 5800);
+
+      const order = await tx.order.create({
+        data: {
+          orderNumber,
+          userId: d.userId || null,
+          customerName: d.customerName.trim(),
+          customerEmail: email,
+          customerPhone: d.customerPhone.trim(),
+          shippingAddress: d.shippingAddress.trim(),
+          orderSource: d.orderSource,
+          subtotal, discount, couponCode: (d.couponCode || '').toUpperCase(), tax, shipping, total,
+          paymentMethod: d.paymentMethod,
+          paymentStatus: d.paymentStatus,
+          status: d.status,
+          notes: d.notes?.trim() || '',
+          items: { create: itemCreates }
+        },
+        include: { items: true }
+      });
+
+      if (d.userId) {
+        await tx.user.update({
+          where: { id: d.userId },
+          data: { totalOrders: { increment: 1 }, totalSpent: { increment: total } }
+        });
+      }
+      return order;
+    });
+
+    await logAudit({ userId: req.user!.id, actor: req.user!.name, action: `Created ${d.orderSource} order ${created.orderNumber}`, category: 'orders' });
+    res.status(201).json(serialize(created));
+  } catch (err: any) {
+    res.status(400).json({ error: err.message || 'Could not create offline order.' });
+  }
 });
 
 ordersRouter.post('/', optionalAuth, async (req, res) => {
@@ -164,7 +261,7 @@ ordersRouter.post('/', optionalAuth, async (req, res) => {
   res.status(201).json(serialize(created));
 });
 
-ordersRouter.patch('/:id', requireAuth, requireRole('ADMIN', 'VENDOR'), async (req, res) => {
+ordersRouter.patch('/:id', requireAuth, requireRole('ADMIN', 'MANAGER', 'SUPERVISOR', 'VENDOR'), async (req, res) => {
   const schema = z.object({
     status: z.enum(['PENDING', 'CONFIRMED', 'MANUFACTURING', 'SHIPPED', 'DELIVERED', 'CANCELLED']).optional(),
     paymentStatus: z.enum(['PENDING', 'PARTIAL', 'PAID', 'REFUNDED']).optional(),

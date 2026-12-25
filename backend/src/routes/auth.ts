@@ -48,6 +48,10 @@ authRouter.post('/login', async (req, res) => {
     vendorId: user.vendorId,
     phone: user.phone,
     city: user.city,
+    address: user.address,
+    source: user.source,
+    notes: user.notes,
+    customPermissions: Array.isArray(user.customPermissionsJson) ? user.customPermissionsJson : null,
     status: user.status
   };
   const token = signToken({
@@ -95,13 +99,22 @@ authRouter.post('/register', async (req, res) => {
 authRouter.get('/me', requireAuth, async (req, res) => {
   const user = await prisma.user.findUnique({
     where: { id: req.user!.id },
-    select: { id: true, name: true, email: true, role: true, vendorId: true, phone: true, city: true, status: true, totalOrders: true, totalSpent: true }
+    select: {
+      id: true, name: true, email: true, role: true, vendorId: true, phone: true, city: true,
+      address: true, source: true, notes: true, customPermissionsJson: true, status: true,
+      totalOrders: true, totalSpent: true
+    }
   });
   if (!user) {
     res.status(404).json({ error: 'User not found.' });
     return;
   }
-  res.json({ ...user, totalSpent: Number(user.totalSpent) });
+  const { customPermissionsJson, ...rest } = user;
+  res.json({
+    ...rest,
+    customPermissions: Array.isArray(customPermissionsJson) ? customPermissionsJson : null,
+    totalSpent: Number(user.totalSpent)
+  });
 });
 
 authRouter.patch('/change-password', requireAuth, async (req, res) => {

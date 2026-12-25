@@ -5,16 +5,21 @@ import {
   Building2, Users, Settings, LogOut, Plus, Trash2, Pencil, Printer,
   Download, ExternalLink, Palette, Mail, FileCheck2, Search, KeyRound,
   CheckCircle2, XCircle, Send, Upload, RefreshCw, ChevronDown, ChevronRight,
-  Menu, X, ShieldCheck, Wallet, History
+  Menu, X, ShieldCheck, Wallet, History, UserPlus, ShoppingBag
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { apiRequest } from '../lib/api';
 import { exportCsv, formatDate, formatMoney, getEffectivePrice } from '../lib/format';
 import { DEMO_LOGS } from '../lib/demoData';
+import {
+  ALL_PERMISSIONS, getUserPermissions, hasPerm, isStaffRole, ROLE_META, STAFF_ROLES
+} from '../lib/permissions';
 import type {
-  AuditLog, ContactQuery, Coupon, Order, Product, Review, User, UserRole, Vendor, VendorQuote
+  AuditLog, ContactQuery, Coupon, Order, OrderSource, PermissionKey, Product, Review, RolePermissionsMap, User, UserRole, Vendor, VendorQuote
 } from '../types';
 import PageDesignerEditor from '../components/PageDesignerEditor';
+import OfflineOrderModal from '../components/OfflineOrderModal';
+import RoleRightsPanel from '../components/RoleRightsPanel';
 
 type ViewId =
   | 'dashboard'
@@ -40,7 +45,11 @@ const STATUS_CLS: Record<string, string> = {
   NEW: 'bg-amber-50 text-amber-700', PAUSED: 'bg-amber-50 text-amber-700', CANCELLED: 'bg-red-50 text-red-700',
   BLOCKED: 'bg-red-50 text-red-700', DENIED: 'bg-red-50 text-red-700', REFUNDED: 'bg-red-50 text-red-700',
   DRAFT: 'bg-stone-100 text-stone-600', HIDDEN: 'bg-stone-100 text-stone-600',
-  ADMIN: 'bg-amber-50 text-amber-800', DESIGNER: 'bg-purple-50 text-purple-700', VENDOR: 'bg-blue-50 text-blue-700', CUSTOMER: 'bg-stone-100 text-stone-600'
+  ADMIN: 'bg-amber-50 text-amber-800', MANAGER: 'bg-indigo-50 text-indigo-700', SUPERVISOR: 'bg-teal-50 text-teal-700',
+  TELECALLER: 'bg-sky-50 text-sky-700', DESIGNER: 'bg-purple-50 text-purple-700', VENDOR: 'bg-blue-50 text-blue-700',
+  CUSTOMER: 'bg-stone-100 text-stone-600',
+  ONLINE: 'bg-blue-50 text-blue-700', OFFLINE_STORE: 'bg-amber-50 text-amber-800', PHONE_CALL: 'bg-teal-50 text-teal-700',
+  WHATSAPP: 'bg-emerald-50 text-emerald-700', REFERRAL: 'bg-purple-50 text-purple-700', OTHER: 'bg-stone-100 text-stone-600'
 };
 
 const Badge = ({ value }: { value: string }) => (
@@ -63,8 +72,8 @@ const EMPTY_PROD_FORM = {
 export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'admin' | 'vendor' }) {
   const {
     user, demoMode, settings, categories, products, coupons, reviews, demoOrders,
-    vendors: storeVendors, contacts: storeContacts, vendorQuotes: storeVendorQuotes, localUsers,
-    login, logout, toast, setLocalProducts, setLocalSettings, setLocalCategories, setLocalCoupons,
+    vendors: storeVendors, contacts: storeContacts, vendorQuotes: storeVendorQuotes, localUsers, rolePermissions,
+    login, logout, toast, saveRolePermissions, setLocalProducts, setLocalSettings, setLocalCategories, setLocalCoupons,
     setLocalReviews, setLocalVendors, setLocalContacts, setLocalVendorQuotes, setLocalUsers, setLocalOrders, resetDemoDatabase
   } = useStore();
   const navigate = useNavigate();
@@ -93,6 +102,7 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
 
   const isAdmin = user?.role === 'ADMIN';
   const isVendor = user?.role === 'VENDOR';
+  const can = useCallback((perm: PermissionKey) => hasPerm(user, rolePermissions, perm), [user, rolePermissions]);
 
   const allProducts = demoMode ? products : apiProducts;
   const activeProducts = useMemo(() => (isVendor ? allProducts.filter((p) => p.vendorId === user?.vendorId) : allProducts), [allProducts, isVendor, user]);
@@ -122,7 +132,12 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
   const [prodForm, setProdForm] = useState({ ...EMPTY_PROD_FORM });
   const [editingVendor, setEditingVendor] = useState<Partial<Vendor> | null>(null);
   const [editingContact, setEditingContact] = useState<Partial<ContactQuery> | null>(null);
-  const [editingCreds, setEditingCreds] = useState<{ id: string; name: string; email: string; password: string; role: UserRole; status: User['status']; vendorId: string | null } | null>(null);
+  const [editingCustomer, setEditingCustomer] = useState<(Partial<User> & { password?: string }) | null>(null);
+  const [showOfflineOrder, setShowOfflineOrder] = useState(false);
+  const [editingCreds, setEditingCreds] = useState<{
+    id: string; name: string; email: string; password: string; role: UserRole; status: User['status'];
+    vendorId: string | null; useCustomRights: boolean; customPermissions: PermissionKey[];
+  } | null>(null);
   const [approveModal, setApproveModal] = useState<{ quote: VendorQuote; qty: number; sellingPrice: number; adminNote: string } | null>(null);
   const [denyModal, setDenyModal] = useState<{ quote: VendorQuote; adminNote: string } | null>(null);
   const [invoiceOrder, setInvoiceOrder] = useState<Order | null>(null);
@@ -140,24 +155,31 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
   useEffect(() => { setSettingsDraft(settings); }, [settings]);
 
   const loadApiData = useCallback(async () => {
-    if (demoMode || !user || (user.role !== 'ADMIN' && user.role !== 'VENDOR')) return;
+    if (demoMode || !user || !isStaffRole(user.role)) return;
     try {
       const [prods, ords, vnds, vqs] = await Promise.all([
-        apiRequest<Product[]>('/api/products'),
-        apiRequest<Order[]>('/api/orders'),
-        apiRequest<Vendor[]>('/api/vendors'),
-        apiRequest<VendorQuote[]>('/api/vendor-quotes')
+        apiRequest<Product[]>('/api/products').catch(() => []),
+        apiRequest<Order[]>('/api/orders').catch(() => []),
+        apiRequest<Vendor[]>('/api/vendors').catch(() => []),
+        apiRequest<VendorQuote[]>('/api/vendor-quotes').catch(() => [])
       ]);
-      setApiProducts(prods); setApiOrders(ords); setApiVendors(vnds); setApiVendorQuotes(vqs);
-      if (user.role === 'ADMIN') {
+      if (prods.length) setApiProducts(prods);
+      if (ords.length) setApiOrders(ords);
+      if (vnds.length) setApiVendors(vnds);
+      if (vqs.length) setApiVendorQuotes(vqs);
+      if (user.role !== 'VENDOR') {
         const [uList, cList, ctList, rList, ov] = await Promise.all([
-          apiRequest<User[]>('/api/users'),
-          apiRequest<Coupon[]>('/api/coupons'),
-          apiRequest<ContactQuery[]>('/api/contacts'),
-          apiRequest<Review[]>('/api/reviews'),
-          apiRequest<{ auditLogs: AuditLog[] }>('/api/analytics/overview')
+          apiRequest<User[]>('/api/users').catch(() => []),
+          apiRequest<Coupon[]>('/api/coupons').catch(() => []),
+          apiRequest<ContactQuery[]>('/api/contacts').catch(() => []),
+          apiRequest<Review[]>('/api/reviews').catch(() => []),
+          apiRequest<{ auditLogs: AuditLog[] }>('/api/analytics/overview').catch(() => ({ auditLogs: [] }))
         ]);
-        setApiUsers(uList); setApiCoupons(cList); setApiContacts(ctList); setApiReviews(rList); setAuditLogs(ov.auditLogs || []);
+        if (uList.length) setApiUsers(uList);
+        if (cList.length) setApiCoupons(cList);
+        if (ctList.length) setApiContacts(ctList);
+        if (rList.length) setApiReviews(rList);
+        if (ov.auditLogs?.length) setAuditLogs(ov.auditLogs);
       }
     } catch (err: any) { toast(err.message || 'Sync error', 'error'); }
   }, [demoMode, user, toast]);
@@ -175,18 +197,18 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
     setLoginBusy(true);
     try {
       const u = await login(loginEmail, loginPass);
-      if (u.role === 'DESIGNER') { navigate('/designer'); return; }
-      if (u.role !== 'ADMIN' && u.role !== 'VENDOR') {
+      if (u.role === 'CUSTOMER') {
         logout();
-        toast('Admin, Designer, or Vendor account required.', 'error');
+        toast('Staff, Designer, or Vendor account required.', 'error');
         return;
       }
+      if (u.role === 'DESIGNER' && !Array.isArray(u.customPermissions)) { navigate('/designer'); return; }
       setView('dashboard');
       toast(`Welcome, ${u.name}!`, 'success');
     } catch (err: any) { toast(err.message, 'error'); } finally { setLoginBusy(false); }
   };
 
-  if (!user || (user.role !== 'ADMIN' && user.role !== 'VENDOR')) {
+  if (!user || !isStaffRole(user.role)) {
     return (
       <div className="grid min-h-screen place-items-center bg-[#111315] p-6">
         <div className="w-full max-w-md rounded-2xl bg-white p-8 shadow-2xl">
@@ -194,10 +216,10 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
             <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#141618] font-display text-xl font-bold text-[#e4c192]">A</div>
             <div>
               <p className="font-bold leading-tight">{settings.storeName}</p>
-              <p className="text-[11px] uppercase tracking-widest text-[#7a7f84]">{defaultMode === 'vendor' ? 'Vendor Portal' : 'Private Admin Console'}</p>
+              <p className="text-[11px] uppercase tracking-widest text-[#7a7f84]">{defaultMode === 'vendor' ? 'Vendor Portal' : 'Staff & Admin Console'}</p>
             </div>
           </div>
-          <h1 className="font-display text-3xl font-bold">{defaultMode === 'vendor' ? 'Vendor Sign In' : 'Admin Sign In'}</h1>
+          <h1 className="font-display text-3xl font-bold">{defaultMode === 'vendor' ? 'Vendor Sign In' : 'Staff Sign In'}</h1>
           <form onSubmit={handleLogin} className="mt-5 space-y-3">
             <input required type="email" value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} placeholder="Email" className="w-full rounded-xl border border-[#e5dfd5] bg-[#faf8f4] px-3.5 py-2.5 text-sm outline-none focus:border-[#b8864b]" />
             <input required type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} placeholder="Password" className="w-full rounded-xl border border-[#e5dfd5] bg-[#faf8f4] px-3.5 py-2.5 text-sm outline-none focus:border-[#b8864b]" />
@@ -206,11 +228,14 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
             </button>
           </form>
           <div className="mt-4 rounded-xl border border-[#e2d1b6] bg-[#f5ecdf] p-3 text-xs">
-            <strong>Demo Staff Access:</strong>
+            <strong>Demo Staff Access (click to fill):</strong>
             <div className="mt-2 flex flex-wrap gap-1.5">
-              <button type="button" onClick={() => { setLoginEmail('admin@adityadecor.in'); setLoginPass('admin123'); }} className="rounded-lg border border-[#b8864b] bg-white px-2.5 py-1 font-semibold">Admin</button>
-              <button type="button" onClick={() => { setLoginEmail('designer@adityadecor.in'); setLoginPass('designer123'); }} className="rounded-lg border border-[#b8864b] bg-white px-2.5 py-1 font-semibold">Designer</button>
-              <button type="button" onClick={() => { setLoginEmail('vendor@adityadecor.in'); setLoginPass('vendor123'); }} className="rounded-lg border border-[#b8864b] bg-white px-2.5 py-1 font-semibold">Vendor</button>
+              <button type="button" onClick={() => { setLoginEmail('admin@adityadecor.in'); setLoginPass('admin123'); }} className="rounded-lg border border-[#b8864b] bg-white px-2.5 py-1 font-semibold cursor-pointer">Admin</button>
+              <button type="button" onClick={() => { setLoginEmail('manager@adityadecor.in'); setLoginPass('manager123'); }} className="rounded-lg border border-[#b8864b] bg-white px-2.5 py-1 font-semibold cursor-pointer">Manager</button>
+              <button type="button" onClick={() => { setLoginEmail('supervisor@adityadecor.in'); setLoginPass('supervisor123'); }} className="rounded-lg border border-[#b8864b] bg-white px-2.5 py-1 font-semibold cursor-pointer">Supervisor</button>
+              <button type="button" onClick={() => { setLoginEmail('telecaller@adityadecor.in'); setLoginPass('telecaller123'); }} className="rounded-lg border border-[#b8864b] bg-white px-2.5 py-1 font-semibold cursor-pointer">Telecaller</button>
+              <button type="button" onClick={() => { setLoginEmail('designer@adityadecor.in'); setLoginPass('designer123'); }} className="rounded-lg border border-[#b8864b] bg-white px-2.5 py-1 font-semibold cursor-pointer">Designer</button>
+              <button type="button" onClick={() => { setLoginEmail('vendor@adityadecor.in'); setLoginPass('vendor123'); }} className="rounded-lg border border-[#b8864b] bg-white px-2.5 py-1 font-semibold cursor-pointer">Vendor</button>
               <Link to="/" className="ml-auto self-center font-semibold text-[#926632] hover:underline">← Storefront</Link>
             </div>
           </div>
@@ -223,89 +248,105 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
   const openContacts = activeContacts.filter((c) => c.status !== 'RESOLVED');
   const myVendorObj = activeVendors.find((v) => v.id === user.vendorId);
 
-  const adminGroups: SidebarGroup[] = [
+  const openCredsModal = (u: User) => {
+    setEditingCreds({
+      id: u.id,
+      name: u.name,
+      email: u.email,
+      password: '',
+      role: u.role,
+      status: u.status,
+      vendorId: u.vendorId,
+      useCustomRights: Array.isArray(u.customPermissions),
+      customPermissions: Array.isArray(u.customPermissions)
+        ? [...u.customPermissions]
+        : [...getUserPermissions(u, rolePermissions)]
+    });
+  };
+
+  const staffGroups: SidebarGroup[] = ([
     {
       id: 'products', label: 'Product Management', icon: Package,
       children: [
-        { id: 'products-list', label: 'All Products & Pricing' },
-        { id: 'product-post', label: 'Product Listing (Add New)' },
-        { id: 'inventory', label: 'Inventory & Stock' },
-        { id: 'pricing', label: 'Bulk Price Editor' },
-        { id: 'discounts', label: 'Discounts & Coupons' }
+        ...(can('products.view') ? [{ id: 'products-list' as ViewId, label: 'All Products & Pricing' }] : []),
+        ...(can('products.manage') ? [{ id: 'product-post' as ViewId, label: 'Product Listing (Add New)' }] : []),
+        ...(can('inventory.manage') ? [{ id: 'inventory' as ViewId, label: 'Inventory & Stock' }] : []),
+        ...(can('pricing.manage') ? [{ id: 'pricing' as ViewId, label: 'Bulk Price Editor' }] : []),
+        ...(can('discounts.manage') ? [{ id: 'discounts' as ViewId, label: 'Discounts & Coupons' }] : [])
       ]
     },
     {
       id: 'vendors', label: 'Vendor Management', icon: Building2,
       children: [
-        { id: 'vendors-list', label: 'All Vendors (CRUD)' },
-        { id: 'vendor-items', label: 'Vendor Listed Items' },
-        { id: 'vendor-quotes', label: 'Vendor Quotes', badge: pendingVendorQuotes.length }
+        ...(can('vendors.manage') ? [{ id: 'vendors-list' as ViewId, label: 'All Vendors (CRUD)' }] : []),
+        ...(can('vendors.manage') ? [{ id: 'vendor-items' as ViewId, label: 'Vendor Listed Items' }] : []),
+        ...(can('vendor_quotes.view') || can('vendor_quotes.approve') ? [{ id: 'vendor-quotes' as ViewId, label: 'Vendor Quotes', badge: pendingVendorQuotes.length }] : [])
       ]
     },
     {
       id: 'staff', label: 'Staff & User Roles', icon: Users,
       children: [
-        { id: 'staff-list', label: 'Staff Management' },
-        { id: 'user-roles', label: 'Manage User Roles' },
-        { id: 'customers-list', label: 'Customers Search' }
+        ...(can('staff.manage') ? [{ id: 'staff-list' as ViewId, label: 'Staff Management' }] : []),
+        ...(can('roles.manage') ? [{ id: 'user-roles' as ViewId, label: 'Roles & Rights Matrix' }] : []),
+        ...(can('customers.view') || can('customers.create') ? [{ id: 'customers-list' as ViewId, label: 'Customers List' }] : [])
       ]
     },
     {
       id: 'orders', label: 'Orders & Inquiries', icon: ClipboardList,
       children: [
-        { id: 'orders', label: 'Orders & Invoices' },
-        { id: 'contacts', label: 'Contact / Reach Us', badge: openContacts.length }
+        ...(can('orders.view') || can('orders.create') ? [{ id: 'orders' as ViewId, label: 'Orders & Invoices' }] : []),
+        ...(can('contacts.manage') ? [{ id: 'contacts' as ViewId, label: 'Contact / Reach Us', badge: openContacts.length }] : [])
       ]
     },
     {
       id: 'pages', label: 'Page Management', icon: Palette,
       children: [
-        { id: 'designer', label: 'Edit Page Content' },
-        { id: 'categories', label: 'Categories & Menus' },
-        { id: 'reviews', label: 'Reviews Moderation' }
+        ...(can('designer.edit') ? [{ id: 'designer' as ViewId, label: 'Edit Page Content' }] : []),
+        ...(can('categories.manage') ? [{ id: 'categories' as ViewId, label: 'Categories & Menus' }] : []),
+        ...(can('reviews.manage') ? [{ id: 'reviews' as ViewId, label: 'Reviews Moderation' }] : [])
       ]
     },
     {
       id: 'system', label: 'System & Logs', icon: Settings,
       children: [
-        { id: 'settings', label: 'Store Settings' },
-        { id: 'audit-logs', label: 'Audit Logs' }
+        ...(can('settings.manage') ? [{ id: 'settings' as ViewId, label: 'Store Settings' }] : []),
+        ...(can('audit.view') ? [{ id: 'audit-logs' as ViewId, label: 'Audit Logs' }] : []),
+        { id: 'my-profile' as ViewId, label: 'My Credentials' }
       ]
     }
-  ];
+  ] as SidebarGroup[]).filter((g) => g.children.length > 0);
 
-  const vendorGroups: SidebarGroup[] = [
+  const vendorGroups: SidebarGroup[] = ([
     {
       id: 'vproducts', label: 'Product Listing', icon: Package,
       children: [
-        { id: 'products-list', label: 'My Listed Products' },
-        { id: 'product-post', label: 'Post New Product' },
-        { id: 'inventory', label: 'My Stock & Inventory' }
+        ...(can('products.view') ? [{ id: 'products-list' as ViewId, label: 'My Listed Products' }] : []),
+        ...(can('products.manage') ? [{ id: 'product-post' as ViewId, label: 'Post New Product' }] : []),
+        ...(can('inventory.manage') ? [{ id: 'inventory' as ViewId, label: 'My Stock & Inventory' }] : [])
       ]
     },
     {
       id: 'vquotes', label: 'Quotes to Admin', icon: FileCheck2,
       children: [
-        { id: 'vendor-quote-new', label: 'Send Quote to Admin' },
-        { id: 'vendor-quotes', label: 'Quote Status History', badge: pendingVendorQuotes.length }
+        ...(can('vendor_quotes.view') ? [{ id: 'vendor-quote-new' as ViewId, label: 'Send Quote to Admin' }, { id: 'vendor-quotes' as ViewId, label: 'Quote Status History', badge: pendingVendorQuotes.length }] : [])
       ]
     },
     {
       id: 'vorders', label: 'Orders & Payouts', icon: Wallet,
       children: [
-        { id: 'orders', label: 'My Orders' },
-        { id: 'payouts', label: 'Payout Summary' }
+        ...(can('orders.view') ? [{ id: 'orders' as ViewId, label: 'My Orders' }] : []),
+        ...(can('payouts.view') ? [{ id: 'payouts' as ViewId, label: 'Payout Summary' }] : [])
       ]
     },
     {
       id: 'vaccount', label: 'Account', icon: KeyRound,
       children: [
-        { id: 'my-profile', label: 'My Credentials' }
+        { id: 'my-profile' as ViewId, label: 'My Credentials' }
       ]
     }
-  ];
+  ] as SidebarGroup[]).filter((g) => g.children.length > 0);
 
-  const groups = isAdmin ? adminGroups : vendorGroups;
+  const groups = isVendor ? vendorGroups : staffGroups;
   const selectView = (id: ViewId) => {
     if (id === 'product-post' && view !== 'product-post') setProdForm({ ...EMPTY_PROD_FORM, vendorId: isVendor ? (user.vendorId || '') : (activeVendors[0]?.id || '') });
     setView(id);
@@ -594,13 +635,170 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
   const saveCredentials = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingCreds) return;
-    const patch: any = { name: editingCreds.name.trim(), email: editingCreds.email.trim().toLowerCase(), role: editingCreds.role, status: editingCreds.status, vendorId: editingCreds.vendorId || null };
+    const patch: any = {
+      name: editingCreds.name.trim(),
+      email: editingCreds.email.trim().toLowerCase(),
+      role: editingCreds.role,
+      status: editingCreds.status,
+      vendorId: editingCreds.vendorId || null,
+      customPermissions: editingCreds.role === 'ADMIN' ? null : (editingCreds.useCustomRights ? editingCreds.customPermissions : null)
+    };
     if (editingCreds.password.trim()) patch.password = editingCreds.password.trim();
     try {
       if (!demoMode) { await apiRequest(`/api/users/${editingCreds.id}`, { method: 'PATCH', body: JSON.stringify(patch) }); await loadApiData(); }
       else setLocalUsers((prev) => prev.map((u) => u.id === editingCreds.id ? { ...u, ...patch, password: patch.password || u.password } : u));
-      toast('Credentials & role updated live!', 'success');
+      toast('Credentials & rights updated live!', 'success');
       setEditingCreds(null);
+    } catch (err: any) { toast(err.message, 'error'); }
+  };
+
+  const saveCustomer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCustomer?.name?.trim() || !editingCustomer?.phone?.trim()) {
+      return toast('Customer name and phone are required.', 'error');
+    }
+    const cleanEmail = editingCustomer.email?.trim()
+      ? editingCustomer.email.trim().toLowerCase()
+      : `offline-${editingCustomer.phone.replace(/\D/g, '') || Date.now()}@adityadecor.local`;
+    const payload: any = {
+      name: editingCustomer.name.trim(),
+      email: cleanEmail,
+      phone: editingCustomer.phone.trim(),
+      city: (editingCustomer.city || '').trim(),
+      address: (editingCustomer.address || '').trim(),
+      source: editingCustomer.source || 'OFFLINE_STORE',
+      notes: (editingCustomer.notes || '').trim(),
+      status: editingCustomer.status || 'ACTIVE',
+      role: 'CUSTOMER' as UserRole,
+      vendorId: null
+    };
+    if (editingCustomer.password?.trim()) payload.password = editingCustomer.password.trim();
+    try {
+      if (!demoMode) {
+        if (editingCustomer.id) await apiRequest(`/api/users/${editingCustomer.id}`, { method: 'PATCH', body: JSON.stringify(payload) });
+        else await apiRequest('/api/users', { method: 'POST', body: JSON.stringify(payload) });
+        await loadApiData();
+      } else {
+        if (editingCustomer.id) {
+          setLocalUsers((prev) => prev.map((u) => u.id === editingCustomer.id ? { ...u, ...payload, password: payload.password || u.password } : u));
+        } else {
+          if (localUsers.some((u) => u.email.toLowerCase() === cleanEmail)) {
+            return toast('A customer with this email already exists.', 'error');
+          }
+          setLocalUsers((prev) => [{
+            id: `usr-${Date.now()}`,
+            ...payload,
+            password: payload.password || 'user123',
+            totalOrders: 0,
+            totalSpent: 0,
+            joinedAt: new Date().toISOString()
+          }, ...prev]);
+        }
+      }
+      toast(editingCustomer.id ? 'Customer updated live!' : 'Offline customer added live!', 'success');
+      setEditingCustomer(null);
+    } catch (err: any) { toast(err.message, 'error'); }
+  };
+
+  const handleCreateOfflineOrder = async (payload: {
+    userId: string | null; saveCustomer: boolean; customerName: string; customerEmail: string;
+    customerPhone: string; customerCity: string; shippingAddress: string; orderSource: OrderSource;
+    paymentMethod: string; paymentStatus: Order['paymentStatus']; status: Order['status'];
+    discount: number; shipping: number; taxRate: number; couponCode: string; notes: string;
+    items: Array<{ productId: string; name: string; color: string; unitPrice: number; qty: number }>;
+    subtotal: number; tax: number; total: number;
+  }) => {
+    const email = payload.customerEmail || `offline-${payload.customerPhone.replace(/\D/g, '') || Date.now()}@adityadecor.local`;
+    try {
+      let linkedUserId = payload.userId;
+      if (!demoMode) {
+        if (!linkedUserId && payload.saveCustomer) {
+          try {
+            const c = await apiRequest<User>('/api/users', {
+              method: 'POST',
+              body: JSON.stringify({
+                name: payload.customerName, email, phone: payload.customerPhone,
+                city: payload.customerCity, address: payload.shippingAddress,
+                source: payload.orderSource, role: 'CUSTOMER', status: 'ACTIVE'
+              })
+            });
+            linkedUserId = c.id;
+          } catch { /* existing email; proceed with order */ }
+        }
+        await apiRequest('/api/orders/manual', {
+          method: 'POST',
+          body: JSON.stringify({
+            userId: linkedUserId,
+            customerName: payload.customerName, customerEmail: email,
+            customerPhone: payload.customerPhone, shippingAddress: payload.shippingAddress,
+            orderSource: payload.orderSource, paymentMethod: payload.paymentMethod,
+            paymentStatus: payload.paymentStatus, status: payload.status,
+            discount: payload.discount, shipping: payload.shipping, taxRate: payload.taxRate,
+            couponCode: payload.couponCode, notes: payload.notes,
+            items: payload.items.map((i) => ({ productId: i.productId, color: i.color, unitPrice: i.unitPrice, qty: i.qty }))
+          })
+        });
+        await loadApiData();
+      } else {
+        if (!linkedUserId && payload.saveCustomer) {
+          const existing = localUsers.find((u) => u.email.toLowerCase() === email.toLowerCase());
+          if (existing) {
+            linkedUserId = existing.id;
+          } else {
+            const newId = `usr-${Date.now()}`;
+            linkedUserId = newId;
+            setLocalUsers((prev) => [{
+              id: newId, name: payload.customerName, email, password: 'user123',
+              role: 'CUSTOMER', status: 'ACTIVE', phone: payload.customerPhone,
+              city: payload.customerCity, address: payload.shippingAddress,
+              source: payload.orderSource, vendorId: null, totalOrders: 1, totalSpent: payload.total,
+              joinedAt: new Date().toISOString()
+            }, ...prev]);
+          }
+        } else if (linkedUserId) {
+          setLocalUsers((prev) => prev.map((u) => u.id === linkedUserId ? {
+            ...u, totalOrders: (u.totalOrders || 0) + 1, totalSpent: (u.totalSpent || 0) + payload.total
+          } : u));
+        }
+
+        const newOrder: Order = {
+          id: `ord-${Date.now()}`,
+          orderNumber: 'ORD-2026-' + Math.floor(4100 + Math.random() * 5800),
+          userId: linkedUserId,
+          customerName: payload.customerName,
+          customerEmail: email,
+          customerPhone: payload.customerPhone,
+          shippingAddress: payload.shippingAddress,
+          orderSource: payload.orderSource,
+          subtotal: payload.subtotal,
+          discount: payload.discount,
+          couponCode: payload.couponCode,
+          tax: payload.tax,
+          shipping: payload.shipping,
+          total: payload.total,
+          paymentMethod: payload.paymentMethod,
+          paymentStatus: payload.paymentStatus,
+          status: payload.status,
+          notes: payload.notes,
+          createdAt: new Date().toISOString(),
+          items: payload.items.map((i) => ({
+            productId: i.productId, name: i.name, color: i.color, addons: [], unitPrice: i.unitPrice, qty: i.qty
+          }))
+        };
+        setLocalOrders((prev) => [newOrder, ...prev]);
+        setLocalProducts((prev) => prev.map((p) => {
+          const sold = payload.items.filter((i) => i.productId === p.id).reduce((s, i) => s + i.qty, 0);
+          return sold > 0 ? { ...p, stock: Math.max(0, p.stock - sold) } : p;
+        }));
+      }
+      toast('Offline order created & stock updated live!', 'success');
+    } catch (err: any) { toast(err.message, 'error'); }
+  };
+
+  const handleSaveRightsMatrix = async (next: RolePermissionsMap) => {
+    try {
+      await saveRolePermissions(next);
+      toast('Role rights & permissions updated live!', 'success');
     } catch (err: any) { toast(err.message, 'error'); }
   };
 
@@ -659,7 +857,7 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
             <div className="grid h-9 w-9 place-items-center rounded-lg border border-[#e4c192]/35 bg-[#1c1f22] font-display text-lg font-bold text-[#e4c192]">A</div>
             <div className="leading-tight">
               <strong className="block font-display text-lg">{settings.storeName}</strong>
-              <span className="text-[10px] uppercase tracking-widest text-[#e4c192]">{isVendor ? 'Vendor Menu' : 'Admin Menu'}</span>
+              <span className="text-[10px] uppercase tracking-widest text-[#e4c192]">{ROLE_META[user.role].label} Menu</span>
             </div>
           </div>
           <button onClick={() => setSidebarOpen(false)} className="rounded p-1 hover:bg-white/10 md:hidden"><X className="h-4 w-4" /></button>
@@ -741,11 +939,18 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="rounded-full bg-[#f5ecdf] px-3 py-1 text-xs font-bold text-[#926632]">{user.name} ({user.role})</span>
-            <button onClick={() => selectView('product-post')} className="inline-flex items-center gap-1.5 rounded-lg bg-[#b8864b] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#926632] cursor-pointer">
-              <Plus className="h-4 w-4" /> Post Product
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-full bg-[#f5ecdf] px-3 py-1 text-xs font-bold text-[#926632]">{user.name} ({ROLE_META[user.role].label})</span>
+            {can('orders.create') && (
+              <button onClick={() => setShowOfflineOrder(true)} className="inline-flex items-center gap-1.5 rounded-lg border border-[#b8864b] bg-white px-3 py-2 text-xs font-semibold text-[#926632] hover:bg-[#faf4ea] cursor-pointer">
+                <ShoppingBag className="h-3.5 w-3.5" /> Add Offline Order
+              </button>
+            )}
+            {can('products.manage') && (
+              <button onClick={() => selectView('product-post')} className="inline-flex items-center gap-1.5 rounded-lg bg-[#b8864b] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#926632] cursor-pointer">
+                <Plus className="h-4 w-4" /> Post Product
+              </button>
+            )}
           </div>
         </header>
 
@@ -866,7 +1071,7 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
           )}
 
           {/* VENDOR MANAGEMENT (CRUD) */}
-          {view === 'vendors-list' && isAdmin && (
+          {view === 'vendors-list' && can('vendors.manage') && (
             <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-hidden">
               <div className="flex items-center justify-between border-b border-[#e5dfd5] px-5 py-3.5">
                 <h3 className="text-sm font-bold">All Partner Vendors ({activeVendors.length})</h3>
@@ -901,7 +1106,7 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
           )}
 
           {/* VENDOR LISTED ITEMS */}
-          {view === 'vendor-items' && isAdmin && (
+          {view === 'vendor-items' && can('vendors.manage') && (
             <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-hidden">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5dfd5] px-5 py-3.5">
                 <h3 className="text-sm font-bold">Vendor Listed Items ({vendorListedItems.length})</h3>
@@ -994,16 +1199,16 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
           )}
 
           {/* STAFF MANAGEMENT (Employees only) */}
-          {view === 'staff-list' && isAdmin && (
+          {view === 'staff-list' && can('staff.manage') && (
             <div className="space-y-4">
               <form onSubmit={createUser} className="rounded-xl border border-[#e5dfd5] bg-white p-5 space-y-3 text-xs">
-                <h3 className="text-sm font-bold">Add New Employee (Admin / Website Designer / Vendor)</h3>
+                <h3 className="text-sm font-bold">Add New Employee (Admin / Manager / Supervisor / Telecaller / Designer / Vendor)</h3>
                 <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-6">
                   <input required placeholder="Full Name *" value={newUser.name} onChange={(e) => setNewUser({ ...newUser, name: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
                   <input required type="email" placeholder="Login Email *" value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
                   <input required type="password" minLength={6} placeholder="Password (6+)*" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
                   <select value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value as UserRole })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 font-semibold">
-                    <option value="ADMIN">Admin</option><option value="DESIGNER">Website Designer</option><option value="VENDOR">Vendor</option>
+                    {STAFF_ROLES.map((r) => <option key={r} value={r}>{ROLE_META[r].label}</option>)}
                   </select>
                   <select value={newUser.vendorId} onChange={(e) => setNewUser({ ...newUser, vendorId: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2">
                     <option value="">Link Vendor (optional)</option>{activeVendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
@@ -1011,20 +1216,25 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
                   <button type="submit" className="rounded-lg bg-[#b8864b] px-4 py-2 font-semibold text-white cursor-pointer">+ Add Staff</button>
                 </div>
               </form>
-              <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-hidden">
-                <div className="flex items-center justify-between border-b border-[#e5dfd5] px-5 py-3"><h3 className="text-sm font-bold">All Staff & Employees ({filteredStaff.length})</h3><input value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="Search staff..." className="h-8 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 text-xs" /></div>
+              <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-x-auto">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5dfd5] px-5 py-3"><h3 className="text-sm font-bold">All Staff & Employees ({filteredStaff.length})</h3><input value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="Search staff..." className="h-8 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 text-xs" /></div>
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">Employee</th><th className="p-3">Role</th><th className="p-3">Status</th><th className="p-3">Linked Vendor</th><th className="p-3">Credentials</th></tr></thead>
+                  <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">Employee</th><th className="p-3">Role</th><th className="p-3">Rights</th><th className="p-3">Status</th><th className="p-3">Linked Vendor</th><th className="p-3">Credentials & Rights</th></tr></thead>
                   <tbody className="divide-y divide-[#efeae1]">
                     {filteredStaff.map((u) => (
                       <tr key={u.id}>
                         <td className="p-3"><strong>{u.name}</strong><div className="text-[#7a7f84]">{u.email}</div></td>
                         <td className="p-3"><Badge value={u.role} /></td>
+                        <td className="p-3">
+                          {Array.isArray(u.customPermissions)
+                            ? <span className="rounded-full bg-purple-50 px-2 py-0.5 text-[10px] font-bold text-purple-700">Custom ({u.customPermissions.length})</span>
+                            : <span className="text-[#7a7f84]">Role Default</span>}
+                        </td>
                         <td className="p-3"><Badge value={u.status} /></td>
                         <td className="p-3">{activeVendors.find((v) => v.id === u.vendorId)?.name || '—'}</td>
                         <td className="p-3 flex gap-1.5">
-                          <button onClick={() => setEditingCreds({ id: u.id, name: u.name, email: u.email, password: '', role: u.role, status: u.status, vendorId: u.vendorId })} className="inline-flex items-center gap-1 rounded border border-[#e5dfd5] px-2.5 py-1 font-semibold"><KeyRound className="h-3 w-3" /> Change Creds</button>
-                          <button disabled={u.id === user.id} onClick={() => deleteUser(u.id)} className="rounded border border-red-200 bg-red-50 p-1.5 text-red-700 disabled:opacity-40"><Trash2 className="h-3.5 w-3.5" /></button>
+                          <button onClick={() => openCredsModal(u)} className="inline-flex items-center gap-1 rounded border border-[#e5dfd5] px-2.5 py-1 font-semibold hover:bg-[#faf8f4] cursor-pointer"><KeyRound className="h-3 w-3" /> Creds / Rights</button>
+                          <button disabled={u.id === user.id} onClick={() => deleteUser(u.id)} className="rounded border border-red-200 bg-red-50 p-1.5 text-red-700 disabled:opacity-40 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
                         </td>
                       </tr>
                     ))}
@@ -1034,71 +1244,61 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
             </div>
           )}
 
-          {/* MANAGE USER ROLES */}
-          {view === 'user-roles' && isAdmin && (
-            <div className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
-                {[
-                  { role: 'ADMIN', desc: 'Full control: products, pricing, vendors, quotes, staff, credentials, pages, settings.' },
-                  { role: 'DESIGNER', desc: 'Website Designer: edit page text, menus, hero/images, colors, fonts & themes.' },
-                  { role: 'VENDOR', desc: 'List own products, adjust stock, send supply quotes to Admin, track payouts.' },
-                  { role: 'CUSTOMER', desc: 'Browse storefront, cart, wishlist, orders, tracking, quotes & reviews.' }
-                ].map((r) => (
-                  <div key={r.role} className="rounded-xl border border-[#e5dfd5] bg-white p-4">
-                    <div className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-[#926632]" /><Badge value={r.role} /></div>
-                    <p className="mt-2 text-[#4e5358]">{r.desc}</p>
-                    <p className="mt-2 font-bold">{activeUsers.filter((u) => u.role === r.role).length} user(s)</p>
-                  </div>
-                ))}
-              </div>
-              <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">User</th><th className="p-3">Assign Role</th><th className="p-3">Status</th><th className="p-3">Manage</th></tr></thead>
-                  <tbody className="divide-y divide-[#efeae1]">
-                    {activeUsers.map((u) => (
-                      <tr key={u.id}>
-                        <td className="p-3"><strong>{u.name}</strong><div className="text-[#7a7f84]">{u.email}</div></td>
-                        <td className="p-3">
-                          <select disabled={u.id === user.id} value={u.role} onChange={(e) => updateUserRoleQuick(u.id, e.target.value as UserRole)} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2.5 py-1 text-xs font-semibold">
-                            <option value="ADMIN">ADMIN</option><option value="DESIGNER">DESIGNER</option><option value="VENDOR">VENDOR</option><option value="CUSTOMER">CUSTOMER</option>
-                          </select>
-                        </td>
-                        <td className="p-3"><Badge value={u.status} /></td>
-                        <td className="p-3"><button onClick={() => setEditingCreds({ id: u.id, name: u.name, email: u.email, password: '', role: u.role, status: u.status, vendorId: u.vendorId })} className="rounded border border-[#e5dfd5] px-2.5 py-1 font-semibold">Edit Credentials</button></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+          {/* MANAGE USER ROLES & PERMISSIONS MATRIX */}
+          {view === 'user-roles' && can('roles.manage') && (
+            <RoleRightsPanel
+              rolePermissions={rolePermissions}
+              users={activeUsers}
+              currentUserId={user.id}
+              onSaveRolePermissions={handleSaveRightsMatrix}
+              onChangeUserRole={updateUserRoleQuick}
+              onEditUserCreds={openCredsModal}
+            />
           )}
 
-          {/* CUSTOMERS SEARCH */}
-          {view === 'customers-list' && isAdmin && (
+          {/* CUSTOMERS LIST & OFFLINE CUSTOMER ENTRY */}
+          {view === 'customers-list' && (can('customers.view') || can('customers.create')) && (
             <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-hidden">
-              <div className="flex items-center justify-between border-b border-[#e5dfd5] px-5 py-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5dfd5] px-5 py-3.5">
                 <h3 className="text-sm font-bold">Customers ({filteredCustomers.length})</h3>
-                <input value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="Search customer name, email, city..." className="h-8 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 text-xs w-64" />
+                <div className="flex flex-wrap items-center gap-2">
+                  <input value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="Search customer name, email, city..." className="h-8 w-60 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 text-xs" />
+                  {can('customers.create') && (
+                    <button
+                      onClick={() => setEditingCustomer({ name: '', email: '', phone: '', city: '', address: '', source: 'OFFLINE_STORE', status: 'ACTIVE', notes: '', password: '' })}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#b8864b] px-3 text-xs font-semibold text-white hover:bg-[#926632] cursor-pointer"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" /> Add Customer
+                    </button>
+                  )}
+                </div>
               </div>
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">Customer</th><th className="p-3">City / Phone</th><th className="p-3">Orders / Spend</th><th className="p-3">Status</th><th className="p-3">Action</th></tr></thead>
-                <tbody className="divide-y divide-[#efeae1]">
-                  {filteredCustomers.map((u) => (
-                    <tr key={u.id}>
-                      <td className="p-3"><strong>{u.name}</strong><div className="text-[#7a7f84]">{u.email}</div></td>
-                      <td className="p-3">{u.city || '—'} • {u.phone || '—'}</td>
-                      <td className="p-3">{u.totalOrders || 0} ({formatMoney(u.totalSpent || 0, settings.currency)})</td>
-                      <td className="p-3"><Badge value={u.status} /></td>
-                      <td className="p-3"><button onClick={() => setEditingCreds({ id: u.id, name: u.name, email: u.email, password: '', role: u.role, status: u.status, vendorId: u.vendorId })} className="rounded border border-[#e5dfd5] px-2.5 py-1 font-semibold">Manage</button></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">Customer</th><th className="p-3">City / Phone</th><th className="p-3">Source</th><th className="p-3">Orders / Spend</th><th className="p-3">Status</th><th className="p-3">Action</th></tr></thead>
+                  <tbody className="divide-y divide-[#efeae1]">
+                    {filteredCustomers.map((u) => (
+                      <tr key={u.id}>
+                        <td className="p-3"><strong>{u.name}</strong><div className="text-[#7a7f84]">{u.email}</div>{u.notes && <div className="text-[11px] text-[#926632]">{u.notes}</div>}</td>
+                        <td className="p-3">{u.city || '—'} • {u.phone || '—'}</td>
+                        <td className="p-3"><Badge value={u.source || 'ONLINE'} /></td>
+                        <td className="p-3">{u.totalOrders || 0} ({formatMoney(u.totalSpent || 0, settings.currency)})</td>
+                        <td className="p-3"><Badge value={u.status} /></td>
+                        <td className="p-3">
+                          {can('customers.manage') && (
+                            <button onClick={() => setEditingCustomer({ ...u, password: '' })} className="rounded border border-[#e5dfd5] px-2.5 py-1 font-semibold hover:bg-[#faf8f4] cursor-pointer">Manage</button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 
           {/* CONTACTS / REACH US */}
-          {view === 'contacts' && isAdmin && (
+          {view === 'contacts' && can('contacts.manage') && (
             <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-hidden">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5dfd5] px-5 py-3.5">
                 <h3 className="text-sm font-bold">Contact / Reach Us Queries ({filteredContacts.length})</h3>
@@ -1157,7 +1357,7 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
           )}
 
           {/* BULK PRICE EDITOR */}
-          {view === 'pricing' && isAdmin && (
+          {view === 'pricing' && can('pricing.manage') && (
             <div className="space-y-4">
               <div className="rounded-xl border border-[#e5dfd5] bg-white p-5 flex flex-wrap gap-2.5">
                 <select value={bulkScope} onChange={(e) => setBulkScope(e.target.value)} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 text-xs"><option value="all">All Products</option>{categories.map((c) => <option key={c.id} value={`cat:${c.id}`}>Category: {c.name}</option>)}{activeVendors.map((v) => <option key={v.id} value={`vnd:${v.id}`}>Vendor: {v.name}</option>)}</select>
@@ -1175,7 +1375,7 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
           )}
 
           {/* DISCOUNTS & COUPONS */}
-          {view === 'discounts' && isAdmin && (
+          {view === 'discounts' && can('discounts.manage') && (
             <div className="grid gap-4 lg:grid-cols-2">
               <div className="rounded-xl border border-[#e5dfd5] bg-white p-5 space-y-4 text-xs">
                 <h3 className="text-sm font-bold">Storewide Sale (%)</h3>
@@ -1192,22 +1392,36 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
 
           {/* ORDERS */}
           {view === 'orders' && (
-            <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">Order</th><th className="p-3">Customer</th><th className="p-3">Total</th><th className="p-3">Payment</th><th className="p-3">Status</th><th className="p-3">Invoice</th></tr></thead>
-                <tbody className="divide-y divide-[#efeae1]">
-                  {activeOrders.map((o) => (
-                    <tr key={o.id}>
-                      <td className="p-3"><strong>{o.orderNumber}</strong><div className="text-[#7a7f84]">{formatDate(o.createdAt)}</div></td>
-                      <td className="p-3"><strong>{o.customerName}</strong><div className="text-[#7a7f84]">{o.customerEmail}</div></td>
-                      <td className="p-3 font-bold">{formatMoney(o.total, settings.currency)}</td>
-                      <td className="p-3"><select value={o.paymentStatus} onChange={async (e) => { const v = e.target.value as Order['paymentStatus']; if (!demoMode) await apiRequest(`/api/orders/${o.id}`, { method: 'PATCH', body: JSON.stringify({ paymentStatus: v }) }); else setLocalOrders((p) => p.map((x) => x.id === o.id ? { ...x, paymentStatus: v } : x)); toast('Updated', 'success'); }} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs">{['PENDING', 'PARTIAL', 'PAID', 'REFUNDED'].map((s) => <option key={s}>{s}</option>)}</select></td>
-                      <td className="p-3"><select value={o.status} onChange={async (e) => { const v = e.target.value as Order['status']; if (!demoMode) await apiRequest(`/api/orders/${o.id}`, { method: 'PATCH', body: JSON.stringify({ status: v }) }); else setLocalOrders((p) => p.map((x) => x.id === o.id ? { ...x, status: v } : x)); toast('Updated', 'success'); }} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs">{['PENDING', 'CONFIRMED', 'MANUFACTURING', 'SHIPPED', 'DELIVERED', 'CANCELLED'].map((s) => <option key={s}>{s}</option>)}</select></td>
-                      <td className="p-3"><button onClick={() => setInvoiceOrder(o)} className="inline-flex items-center gap-1 rounded border border-[#e5dfd5] px-2.5 py-1 font-semibold"><Printer className="h-3.5 w-3.5" /> Invoice</button></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5dfd5] px-5 py-3.5">
+                <h3 className="text-sm font-bold">Orders & Invoices ({activeOrders.length})</h3>
+                {can('orders.create') && (
+                  <button
+                    onClick={() => setShowOfflineOrder(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#b8864b] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#926632] cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Add Offline Order
+                  </button>
+                )}
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">Order</th><th className="p-3">Channel</th><th className="p-3">Customer</th><th className="p-3">Total</th><th className="p-3">Payment</th><th className="p-3">Status</th><th className="p-3">Invoice</th></tr></thead>
+                  <tbody className="divide-y divide-[#efeae1]">
+                    {activeOrders.map((o) => (
+                      <tr key={o.id}>
+                        <td className="p-3"><strong>{o.orderNumber}</strong><div className="text-[#7a7f84]">{formatDate(o.createdAt)}</div></td>
+                        <td className="p-3"><Badge value={o.orderSource || 'ONLINE'} /></td>
+                        <td className="p-3"><strong>{o.customerName}</strong><div className="text-[#7a7f84]">{o.customerPhone || o.customerEmail}</div></td>
+                        <td className="p-3 font-bold">{formatMoney(o.total, settings.currency)}</td>
+                        <td className="p-3"><select disabled={!can('orders.manage')} value={o.paymentStatus} onChange={async (e) => { const v = e.target.value as Order['paymentStatus']; if (!demoMode) await apiRequest(`/api/orders/${o.id}`, { method: 'PATCH', body: JSON.stringify({ paymentStatus: v }) }); else setLocalOrders((p) => p.map((x) => x.id === o.id ? { ...x, paymentStatus: v } : x)); toast('Updated', 'success'); }} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs disabled:opacity-60">{['PENDING', 'PARTIAL', 'PAID', 'REFUNDED'].map((s) => <option key={s}>{s}</option>)}</select></td>
+                        <td className="p-3"><select disabled={!can('orders.manage')} value={o.status} onChange={async (e) => { const v = e.target.value as Order['status']; if (!demoMode) await apiRequest(`/api/orders/${o.id}`, { method: 'PATCH', body: JSON.stringify({ status: v }) }); else setLocalOrders((p) => p.map((x) => x.id === o.id ? { ...x, status: v } : x)); toast('Updated', 'success'); }} className="rounded border border-[#e5dfd5] bg-[#faf8f4] px-2 py-1 text-xs disabled:opacity-60">{['PENDING', 'CONFIRMED', 'MANUFACTURING', 'SHIPPED', 'DELIVERED', 'CANCELLED'].map((s) => <option key={s}>{s}</option>)}</select></td>
+                        <td className="p-3"><button onClick={() => setInvoiceOrder(o)} className="inline-flex items-center gap-1 rounded border border-[#e5dfd5] px-2.5 py-1 font-semibold cursor-pointer"><Printer className="h-3.5 w-3.5" /> Invoice</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 
@@ -1221,7 +1435,7 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
           )}
 
           {/* CATEGORIES */}
-          {view === 'categories' && isAdmin && (
+          {view === 'categories' && can('categories.manage') && (
             <div className="space-y-4">
               <form onSubmit={async (e) => {
                 e.preventDefault();
@@ -1250,7 +1464,7 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
           )}
 
           {/* REVIEWS */}
-          {view === 'reviews' && isAdmin && (
+          {view === 'reviews' && can('reviews.manage') && (
             <div className="rounded-xl border border-[#e5dfd5] bg-white overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-[#faf8f4] text-[10px] uppercase tracking-wider text-[#7a7f84]"><tr><th className="p-3">Author</th><th className="p-3">Rating</th><th className="p-3">Comment</th><th className="p-3">Status</th><th className="p-3">Action</th></tr></thead>
@@ -1266,9 +1480,9 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
             </div>
           )}
 
-          {view === 'designer' && isAdmin && <PageDesignerEditor />}
+          {view === 'designer' && can('designer.edit') && <PageDesignerEditor />}
 
-          {view === 'settings' && isAdmin && (
+          {view === 'settings' && can('settings.manage') && (
             <form onSubmit={async (e) => { e.preventDefault(); if (!demoMode) await apiRequest('/api/store/settings', { method: 'PATCH', body: JSON.stringify(settingsDraft) }); setLocalSettings(settingsDraft); toast('Settings saved!', 'success'); }} className="max-w-2xl rounded-xl border border-[#e5dfd5] bg-white p-6 space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-3"><label className="block"><span className="font-bold text-[#7a7f84]">Store Name</span><input value={settingsDraft.storeName} onChange={(e) => setSettingsDraft({ ...settingsDraft, storeName: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label><label className="block"><span className="font-bold text-[#7a7f84]">GST / Tax (%)</span><input type="number" value={settingsDraft.taxRate} onChange={(e) => setSettingsDraft({ ...settingsDraft, taxRate: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label></div>
               <div className="grid grid-cols-2 gap-3"><label className="block"><span className="font-bold text-[#7a7f84]">Shipping Fee</span><input type="number" value={settingsDraft.shippingFee} onChange={(e) => setSettingsDraft({ ...settingsDraft, shippingFee: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label><label className="block"><span className="font-bold text-[#7a7f84]">Free Ship Above</span><input type="number" value={settingsDraft.freeShippingThreshold} onChange={(e) => setSettingsDraft({ ...settingsDraft, freeShippingThreshold: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label></div>
@@ -1276,14 +1490,14 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
             </form>
           )}
 
-          {view === 'audit-logs' && isAdmin && (
+          {view === 'audit-logs' && can('audit.view') && (
             <div className="rounded-xl border border-[#e5dfd5] bg-white p-5 space-y-2 text-xs">
               <div className="flex items-center gap-2 font-bold text-sm mb-2"><History className="h-4 w-4 text-[#926632]" /> Activity & Audit Log</div>
               {auditLogs.map((l) => <div key={l.id} className="border-b border-[#efeae1] pb-2"><strong>{l.actor}</strong>: {l.action}<div className="text-[10px] text-[#7a7f84]">{formatDate(l.createdAt)} • {l.category}</div></div>)}
             </div>
           )}
 
-          {view === 'my-profile' && isVendor && (
+          {view === 'my-profile' && (
             <form onSubmit={changeOwnPassword} className="max-w-md rounded-xl border border-[#e5dfd5] bg-white p-5 space-y-3 text-xs">
               <h3 className="text-sm font-bold">Change My Password</h3>
               <p className="text-[#7a7f84]">Account: <strong>{user.email}</strong></p>
@@ -1323,20 +1537,94 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
 
       {editingCreds && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-4">
-          <form onSubmit={saveCredentials} className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-3 text-xs">
-            <h3 className="font-display text-2xl font-bold">Manage Credentials & Role</h3>
-            <input required placeholder="Name" value={editingCreds.name} onChange={(e) => setEditingCreds({ ...editingCreds, name: e.target.value })} className="w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-            <input required type="email" placeholder="Login Email" value={editingCreds.email} onChange={(e) => setEditingCreds({ ...editingCreds, email: e.target.value })} className="w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-            <input type="password" placeholder="New Password (blank keeps current)" minLength={6} value={editingCreds.password} onChange={(e) => setEditingCreds({ ...editingCreds, password: e.target.value })} className="w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-            <div className="grid grid-cols-2 gap-2">
-              <select value={editingCreds.role} onChange={(e) => setEditingCreds({ ...editingCreds, role: e.target.value as UserRole })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 font-semibold"><option value="ADMIN">ADMIN</option><option value="DESIGNER">DESIGNER</option><option value="VENDOR">VENDOR</option><option value="CUSTOMER">CUSTOMER</option></select>
+          <form onSubmit={saveCredentials} className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl space-y-3 text-xs">
+            <h3 className="font-display text-2xl font-bold">Manage Credentials, Role & Rights</h3>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <input required placeholder="Name" value={editingCreds.name} onChange={(e) => setEditingCreds({ ...editingCreds, name: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
+              <input required type="email" placeholder="Login Email" value={editingCreds.email} onChange={(e) => setEditingCreds({ ...editingCreds, email: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
+              <input type="password" placeholder="New Password (blank keeps current)" minLength={6} value={editingCreds.password} onChange={(e) => setEditingCreds({ ...editingCreds, password: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
+              <select value={editingCreds.vendorId || ''} onChange={(e) => setEditingCreds({ ...editingCreds, vendorId: e.target.value || null })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2"><option value="">No Linked Vendor</option>{activeVendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select>
+              <select value={editingCreds.role} onChange={(e) => { const nextRole = e.target.value as UserRole; setEditingCreds({ ...editingCreds, role: nextRole, customPermissions: [...(rolePermissions[nextRole] || [])] }); }} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 font-semibold">
+                {(['ADMIN', 'MANAGER', 'SUPERVISOR', 'TELECALLER', 'DESIGNER', 'VENDOR', 'CUSTOMER'] as UserRole[]).map((r) => (
+                  <option key={r} value={r}>{ROLE_META[r].label.toUpperCase()}</option>
+                ))}
+              </select>
               <select value={editingCreds.status} onChange={(e) => setEditingCreds({ ...editingCreds, status: e.target.value as User['status'] })} className="rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2"><option value="ACTIVE">ACTIVE</option><option value="VIP">VIP</option><option value="BLOCKED">BLOCKED</option></select>
             </div>
-            <select value={editingCreds.vendorId || ''} onChange={(e) => setEditingCreds({ ...editingCreds, vendorId: e.target.value || null })} className="w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2"><option value="">No Linked Vendor</option>{activeVendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select>
-            <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditingCreds(null)} className="rounded-lg border border-[#e5dfd5] px-4 py-2 font-semibold">Cancel</button><button type="submit" className="rounded-lg bg-[#b8864b] px-4 py-2 font-semibold text-white">Save Credentials</button></div>
+
+            {editingCreds.role !== 'ADMIN' && editingCreds.role !== 'CUSTOMER' && (
+              <div className="rounded-xl border border-[#e5dfd5] bg-[#faf8f4] p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold flex items-center gap-1.5"><ShieldCheck className="h-4 w-4 text-[#926632]" /> Individual User Rights</span>
+                  <div className="flex gap-1.5">
+                    <button type="button" onClick={() => setEditingCreds({ ...editingCreds, useCustomRights: false })} className={`rounded-full px-3 py-1 font-semibold cursor-pointer ${!editingCreds.useCustomRights ? 'bg-[#141618] text-white' : 'border border-[#e5dfd5] bg-white'}`}>Use Role Default</button>
+                    <button type="button" onClick={() => setEditingCreds({ ...editingCreds, useCustomRights: true })} className={`rounded-full px-3 py-1 font-semibold cursor-pointer ${editingCreds.useCustomRights ? 'bg-[#b8864b] text-white' : 'border border-[#e5dfd5] bg-white'}`}>Custom Rights Override</button>
+                  </div>
+                </div>
+                {editingCreds.useCustomRights ? (
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 md:grid-cols-3 pt-1">
+                    {ALL_PERMISSIONS.map((perm) => {
+                      const checked = editingCreds.customPermissions.includes(perm.key);
+                      return (
+                        <label key={perm.key} className="flex items-center gap-2 rounded-lg border border-[#e5dfd5] bg-white px-2.5 py-1.5 cursor-pointer hover:border-[#b8864b]">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => {
+                              const next = checked
+                                ? editingCreds.customPermissions.filter((p) => p !== perm.key)
+                                : [...editingCreds.customPermissions, perm.key];
+                              setEditingCreds({ ...editingCreds, customPermissions: next });
+                            }}
+                            className="accent-[#b8864b]"
+                          />
+                          <span className="font-medium leading-tight">{perm.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-[#7a7f84]">Inheriting {(rolePermissions[editingCreds.role] || []).length} rights from the <strong>{ROLE_META[editingCreds.role].label}</strong> role template.</p>
+                )}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1"><button type="button" onClick={() => setEditingCreds(null)} className="rounded-lg border border-[#e5dfd5] px-4 py-2 font-semibold cursor-pointer">Cancel</button><button type="submit" className="rounded-lg bg-[#b8864b] px-4 py-2 font-semibold text-white cursor-pointer">Save Credentials & Rights</button></div>
           </form>
         </div>
       )}
+
+      {editingCustomer && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-4">
+          <form onSubmit={saveCustomer} className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl space-y-3 text-xs">
+            <h3 className="font-display text-2xl font-bold">{editingCustomer.id ? 'Edit Customer' : 'Add Offline / Manual Customer'}</h3>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="block"><span className="font-bold text-[#7a7f84]">Full Name *</span><input required value={editingCustomer.name || ''} onChange={(e) => setEditingCustomer({ ...editingCustomer, name: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+              <label className="block"><span className="font-bold text-[#7a7f84]">Phone Number *</span><input required value={editingCustomer.phone || ''} onChange={(e) => setEditingCustomer({ ...editingCustomer, phone: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+              <label className="block"><span className="font-bold text-[#7a7f84]">Email (optional)</span><input type="email" placeholder="Auto-generated if blank" value={editingCustomer.email || ''} onChange={(e) => setEditingCustomer({ ...editingCustomer, email: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+              <label className="block"><span className="font-bold text-[#7a7f84]">City</span><input value={editingCustomer.city || ''} onChange={(e) => setEditingCustomer({ ...editingCustomer, city: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+              <label className="block"><span className="font-bold text-[#7a7f84]">Acquisition Source</span><select value={editingCustomer.source || 'OFFLINE_STORE'} onChange={(e) => setEditingCustomer({ ...editingCustomer, source: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 font-semibold"><option value="OFFLINE_STORE">Offline / Walk-in</option><option value="PHONE_CALL">Phone Call</option><option value="WHATSAPP">WhatsApp</option><option value="REFERRAL">Referral</option><option value="ONLINE">Website / Online</option><option value="OTHER">Other</option></select></label>
+              <label className="block"><span className="font-bold text-[#7a7f84]">Status</span><select value={editingCustomer.status || 'ACTIVE'} onChange={(e) => setEditingCustomer({ ...editingCustomer, status: e.target.value as User['status'] })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2"><option value="ACTIVE">ACTIVE</option><option value="VIP">VIP</option><option value="BLOCKED">BLOCKED</option></select></label>
+            </div>
+            <label className="block"><span className="font-bold text-[#7a7f84]">Address</span><input value={editingCustomer.address || ''} onChange={(e) => setEditingCustomer({ ...editingCustomer, address: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+            <label className="block"><span className="font-bold text-[#7a7f84]">Login Password (optional, default user123)</span><input type="password" minLength={6} value={editingCustomer.password || ''} onChange={(e) => setEditingCustomer({ ...editingCustomer, password: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+            <label className="block"><span className="font-bold text-[#7a7f84]">Notes / Requirements</span><textarea rows={2} value={editingCustomer.notes || ''} onChange={(e) => setEditingCustomer({ ...editingCustomer, notes: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setEditingCustomer(null)} className="rounded-lg border border-[#e5dfd5] px-4 py-2 font-semibold cursor-pointer">Cancel</button>
+              <button type="submit" className="rounded-lg bg-[#b8864b] px-4 py-2 font-semibold text-white hover:bg-[#926632] cursor-pointer">{editingCustomer.id ? 'Save Customer' : 'Add Customer'}</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      <OfflineOrderModal
+        open={showOfflineOrder}
+        products={allProducts}
+        customers={customerList}
+        settings={settings}
+        onClose={() => setShowOfflineOrder(false)}
+        onCreate={handleCreateOfflineOrder}
+      />
 
       {editingVendor && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-4">
@@ -1383,7 +1671,7 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-4">
           <div className="w-full max-w-2xl rounded-2xl bg-white p-7 shadow-2xl">
             <div className="flex justify-between border-b-2 border-[#141618] pb-4"><div><h2 className="font-display text-2xl font-bold">{settings.storeName}</h2><p className="text-xs text-[#7a7f84]">{settings.address}</p></div><div className="text-right text-xs"><strong>TAX INVOICE</strong><p>{invoiceOrder.orderNumber}</p><p>{formatDate(invoiceOrder.createdAt)}</p></div></div>
-            <div className="my-4 text-xs"><strong>Billed to:</strong> {invoiceOrder.customerName} • {invoiceOrder.shippingAddress}</div>
+            <div className="my-4 text-xs flex flex-wrap justify-between gap-2"><div><strong>Billed to:</strong> {invoiceOrder.customerName} • {invoiceOrder.shippingAddress}</div><div><strong>Channel:</strong> {invoiceOrder.orderSource || 'ONLINE'}</div></div>
             <table className="w-full text-xs"><thead><tr className="border-b border-[#e5dfd5] text-left"><th className="py-2">Item</th><th className="py-2">Qty</th><th className="py-2 text-right">Amount</th></tr></thead><tbody>{invoiceOrder.items.map((it, i) => <tr key={i} className="border-b border-[#efeae1]"><td className="py-2">{it.name} ({it.color})</td><td className="py-2">{it.qty}</td><td className="py-2 text-right">{formatMoney(it.unitPrice * it.qty, settings.currency)}</td></tr>)}</tbody></table>
             <div className="mt-4 ml-auto max-w-xs space-y-1 text-xs"><div className="flex justify-between"><span>Subtotal</span><span>{formatMoney(invoiceOrder.subtotal, settings.currency)}</span></div><div className="flex justify-between"><span>Discount</span><span>−{formatMoney(invoiceOrder.discount, settings.currency)}</span></div><div className="flex justify-between"><span>Tax</span><span>{formatMoney(invoiceOrder.tax, settings.currency)}</span></div><div className="flex justify-between border-t border-[#141618] pt-2 text-sm font-bold"><span>Total</span><span>{formatMoney(invoiceOrder.total, settings.currency)}</span></div></div>
             <div className="mt-6 flex justify-end gap-2 no-print"><button onClick={() => setInvoiceOrder(null)} className="rounded-lg border border-[#e5dfd5] px-4 py-2 text-xs font-semibold">Close</button><button onClick={() => window.print()} className="rounded-lg bg-[#141618] px-4 py-2 text-xs font-semibold text-white">Print Invoice</button></div>

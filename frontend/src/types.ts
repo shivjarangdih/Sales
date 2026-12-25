@@ -1,5 +1,19 @@
 export type CurrencyCode = 'INR' | 'USD' | 'EUR' | 'GBP';
-export type UserRole = 'ADMIN' | 'DESIGNER' | 'VENDOR' | 'CUSTOMER';
+export type UserRole = 'ADMIN' | 'MANAGER' | 'SUPERVISOR' | 'TELECALLER' | 'DESIGNER' | 'VENDOR' | 'CUSTOMER';
+export type OrderSource = 'ONLINE' | 'OFFLINE_STORE' | 'PHONE_CALL' | 'WHATSAPP' | 'REFERRAL' | 'OTHER';
+
+export type PermissionKey =
+  | 'dashboard.view'
+  | 'products.view' | 'products.manage' | 'inventory.manage' | 'pricing.manage' | 'discounts.manage'
+  | 'vendors.manage' | 'vendor_quotes.view' | 'vendor_quotes.approve' | 'payouts.view'
+  | 'orders.view' | 'orders.create' | 'orders.manage'
+  | 'customers.view' | 'customers.create' | 'customers.manage'
+  | 'contacts.manage'
+  | 'staff.manage' | 'roles.manage'
+  | 'designer.edit' | 'categories.manage' | 'reviews.manage'
+  | 'settings.manage' | 'audit.view';
+
+export type RolePermissionsMap = Record<UserRole, PermissionKey[]>;
 
 export interface StoreSetting {
   storeName: string;
@@ -112,6 +126,10 @@ export interface User {
   status: 'ACTIVE' | 'VIP' | 'BLOCKED';
   phone: string;
   city: string;
+  address?: string;
+  source?: string;
+  notes?: string;
+  customPermissions?: PermissionKey[] | null;
   vendorId: string | null;
   totalOrders?: number;
   totalSpent?: number;
@@ -145,6 +163,7 @@ export interface Order {
   paymentMethod: string;
   paymentStatus: 'PENDING' | 'PARTIAL' | 'PAID' | 'REFUNDED';
   status: 'PENDING' | 'CONFIRMED' | 'MANUFACTURING' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
+  orderSource?: OrderSource;
   notes: string;
   createdAt: string;
   items: OrderItem[];
