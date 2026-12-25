@@ -1,4 +1,49 @@
-import type { BillingDocument, InvoiceDocType, InvoiceTemplate, Order, User, Vendor } from '../types';
+import type { BillingDocument, DocTypeConfig, InvoiceDocType, InvoiceTemplate, Order, User, Vendor } from '../types';
+
+export const DEFAULT_DOC_CONFIGS: Record<InvoiceDocType, DocTypeConfig> = {
+  TAX_INVOICE: {
+    subtitle: 'Original for Recipient • Reverse Charge: No',
+    terms: '1. Goods once sold will not be taken back.\n2. Interest @18% p.a. charged on overdue invoices.\n3. Subject to Gurugram jurisdiction.\n4. E. & O.E. — Certified that particulars are true and correct.',
+    extraNote: 'Declaration: We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.',
+    validityLabel: 'Due on Receipt'
+  },
+  EWAY_BILL: {
+    subtitle: 'Generated Under Rule 138 of CGST Rules, 2017',
+    terms: '1. Carry physical or digital copy of E-Way Bill during transit.\n2. Valid for single movement only; extend validity before expiry if delayed.\n3. Verify vehicle number & HSN codes before dispatch.',
+    extraNote: 'Note: This E-Way Bill accompanies the Tax Invoice / Delivery Challan for movement of goods exceeding ₹50,000.',
+    validityLabel: 'Valid for Transit'
+  },
+  PROFORMA: {
+    subtitle: 'PROFORMA INVOICE — NOT A TAX INVOICE (No Input Tax Credit)',
+    terms: '1. This is a preliminary payment request, not a final GST Tax Invoice.\n2. Production begins only after 50% booking advance is received.\n3. Final Tax Invoice will be issued upon dispatch.',
+    extraNote: 'Payment Schedule: 50% Advance with Purchase Order • 40% Before Dispatch • 10% On Site Delivery.',
+    validityLabel: 'Valid for 15 Days'
+  },
+  DELIVERY_CHALLAN: {
+    subtitle: 'Not for Sale • Goods Sent for Delivery / Installation (Rule 55)',
+    terms: '1. Verify container count, dimensions, and finish upon arrival.\n2. Report any transit scratches/dents on this challan before driver leaves.\n3. No commercial value — Tax Invoice issued separately.',
+    extraNote: 'Reason for Movement: Turnkey Delivery & On-Site Placement',
+    validityLabel: 'Transit Dispatch Copy'
+  },
+  CREDIT_NOTE: {
+    subtitle: 'Adjustment Against Original Tax Invoice (Section 34, CGST Act)',
+    terms: '1. Credit amount will be adjusted against future invoices or refunded via original payment mode within 7 working days.\n2. Reference original invoice number in all GST filings.',
+    extraNote: 'Reason: Sales Return / Post-Sale Discount / Price Adjustment',
+    validityLabel: 'Ledger Adjustment'
+  },
+  DEBIT_NOTE: {
+    subtitle: 'Additional Charge / Claim Against Reference Invoice or PO',
+    terms: '1. Please remit the net debit balance by the due date mentioned above.\n2. Reference this Debit Note number during bank/UPI transfer.',
+    extraNote: 'Reason: Additional Crane / Freight Charges / Rate Revision / Extra Add-on',
+    validityLabel: 'Payable within 7 Days'
+  },
+  QUOTATION: {
+    subtitle: 'Architectural Container Proposal & Project Estimate',
+    terms: '1. Quote valid for 15 days from issue date.\n2. Delivery timeline: 14–22 working days from advance confirmation.\n3. Crane unloading & site leveling to be provided by client unless quoted.\n4. Warranty: 10 Years Structural Steel Frame.',
+    extraNote: 'Thank you for considering Aditya Decor! We look forward to crafting your signature container space.',
+    validityLabel: 'Valid for 15 Days'
+  }
+};
 
 export const DOC_TYPE_META: Record<InvoiceDocType, { label: string; shortLabel: string; prefix: string; badgeCls: string; title: string }> = {
   TAX_INVOICE: { label: 'Tax Invoice', shortLabel: 'Tax Invoice', prefix: 'INV', badgeCls: 'bg-amber-50 text-amber-800', title: 'TAX INVOICE' },
@@ -44,8 +89,16 @@ export const DEFAULT_INVOICE_TEMPLATE: InvoiceTemplate = {
   showBankDetails: true,
   showSignature: true,
   showTerms: true,
-  showChannel: true
+  showChannel: true,
+  docConfigs: DEFAULT_DOC_CONFIGS
 };
+
+export function getDocConfig(template: InvoiceTemplate, type: InvoiceDocType): DocTypeConfig {
+  return {
+    ...DEFAULT_DOC_CONFIGS[type],
+    ...(template.docConfigs?.[type] || {})
+  };
+}
 
 export function computeDocTotals(items: BillingDocument['items'], discount: number, shipping: number) {
   const subtotal = items.reduce((s, it) => s + Math.max(0, Number(it.unitPrice || 0)) * Math.max(1, Number(it.qty || 1)), 0);

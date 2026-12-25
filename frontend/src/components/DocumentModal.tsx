@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Plus, Printer, Save, Trash2, X } from 'lucide-react';
 import { ALL_DOC_TYPES, computeDocTotals, DOC_TYPE_META, generateDocNumber } from '../lib/invoiceDefaults';
-import { formatDate, formatMoney } from '../lib/format';
 import type { BillingDocItem, BillingDocument, CurrencyCode, InvoiceDocType, InvoiceTemplate } from '../types';
+import BillingDocumentPreview from './BillingDocumentPreview';
 
 export default function DocumentModal({
   doc,
@@ -26,16 +26,13 @@ export default function DocumentModal({
     [draft.items, draft.discount, draft.shipping]
   );
 
-  const meta = DOC_TYPE_META[draft.docType];
-  const isEway = draft.docType === 'EWAY_BILL' || draft.docType === 'DELIVERY_CHALLAN';
-
   const switchType = (nextType: InvoiceDocType) => {
     setDraft((prev) => ({
       ...prev,
       docType: nextType,
       docNumber: generateDocNumber(nextType),
       ewayBillNo: nextType === 'EWAY_BILL' && !prev.ewayBillNo
-        ? `EWB-${Math.floor(100000000000 + Math.random() * 899999999999)}`
+        ? `${Math.floor(100000000000 + Math.random() * 899999999999)}`
         : prev.ewayBillNo
     }));
   };
@@ -62,6 +59,10 @@ export default function DocumentModal({
     }
   };
 
+  const isTransport = draft.docType === 'EWAY_BILL' || draft.docType === 'DELIVERY_CHALLAN';
+  const isNote = draft.docType === 'CREDIT_NOTE' || draft.docType === 'DEBIT_NOTE';
+  const isQuoteOrProforma = draft.docType === 'QUOTATION' || draft.docType === 'PROFORMA';
+
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-3 sm:p-5">
       <div className="max-h-[94vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
@@ -77,7 +78,7 @@ export default function DocumentModal({
             </select>
             <div className="flex rounded-lg border border-[#e5dfd5] p-0.5 text-xs font-semibold">
               <button type="button" onClick={() => setMode('preview')} className={`rounded-md px-3 py-1 cursor-pointer ${mode === 'preview' ? 'bg-[#141618] text-white' : ''}`}>Preview / Print</button>
-              <button type="button" onClick={() => setMode('edit')} className={`rounded-md px-3 py-1 cursor-pointer ${mode === 'edit' ? 'bg-[#141618] text-white' : ''}`}>Edit Details / E-Way</button>
+              <button type="button" onClick={() => setMode('edit')} className={`rounded-md px-3 py-1 cursor-pointer ${mode === 'edit' ? 'bg-[#141618] text-white' : ''}`}>Edit Fields</button>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -91,7 +92,7 @@ export default function DocumentModal({
           </div>
         </div>
 
-        {/* Edit Form */}
+        {/* Edit Form (contextual per document type) */}
         {mode === 'edit' && (
           <div className="p-6 space-y-4 text-xs no-print">
             <div className="grid gap-3 sm:grid-cols-4">
@@ -102,26 +103,55 @@ export default function DocumentModal({
             </div>
 
             <div className="grid gap-3 sm:grid-cols-3 rounded-xl border border-[#e5dfd5] bg-[#faf8f4] p-4">
-              <label className="block"><span className="font-bold text-[#7a7f84]">Customer Name</span><input value={draft.customerName} onChange={(e) => setDraft({ ...draft, customerName: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" /></label>
-              <label className="block"><span className="font-bold text-[#7a7f84]">Customer GSTIN</span><input placeholder="e.g. 27AABCA9876K1Z2" value={draft.customerGstin} onChange={(e) => setDraft({ ...draft, customerGstin: e.target.value.toUpperCase() })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-white px-3 py-2 font-mono uppercase" /></label>
+              <label className="block"><span className="font-bold text-[#7a7f84]">Party / Customer Name</span><input value={draft.customerName} onChange={(e) => setDraft({ ...draft, customerName: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" /></label>
+              <label className="block"><span className="font-bold text-[#7a7f84]">Customer GSTIN</span><input placeholder="27AABCA9876K1Z2" value={draft.customerGstin} onChange={(e) => setDraft({ ...draft, customerGstin: e.target.value.toUpperCase() })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-white px-3 py-2 font-mono uppercase" /></label>
               <label className="block"><span className="font-bold text-[#7a7f84]">Place of Supply</span><input placeholder="State (Code)" value={draft.placeOfSupply} onChange={(e) => setDraft({ ...draft, placeOfSupply: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" /></label>
               <label className="block"><span className="font-bold text-[#7a7f84]">Phone</span><input value={draft.customerPhone} onChange={(e) => setDraft({ ...draft, customerPhone: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" /></label>
-              <label className="block sm:col-span-2"><span className="font-bold text-[#7a7f84]">Customer Address</span><input value={draft.customerAddress} onChange={(e) => setDraft({ ...draft, customerAddress: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" /></label>
+              <label className="block sm:col-span-2"><span className="font-bold text-[#7a7f84]">Address</span><input value={draft.customerAddress} onChange={(e) => setDraft({ ...draft, customerAddress: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" /></label>
             </div>
 
-            {/* E-Way Bill / Transport Details */}
-            <div className="grid gap-3 sm:grid-cols-3 rounded-xl border border-indigo-100 bg-indigo-50/40 p-4">
-              <div className="sm:col-span-3 font-bold text-indigo-800">E-Way Bill & Transport Details (Optional / Required for E-Way Bill & Challan)</div>
-              <input placeholder="E-Way Bill Number" value={draft.ewayBillNo} onChange={(e) => setDraft({ ...draft, ewayBillNo: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-white px-3 py-2 font-mono" />
-              <input placeholder="Valid Until (e.g. 05 Jan 2027)" value={draft.ewayValidUntil} onChange={(e) => setDraft({ ...draft, ewayValidUntil: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" />
-              <input placeholder="Vehicle No. (e.g. HR-26-DK-8842)" value={draft.vehicleNo} onChange={(e) => setDraft({ ...draft, vehicleNo: e.target.value.toUpperCase() })} className="rounded-lg border border-[#e5dfd5] bg-white px-3 py-2 font-mono uppercase" />
-              <input placeholder="Transporter Name" value={draft.transporterName} onChange={(e) => setDraft({ ...draft, transporterName: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" />
-              <input placeholder="Transporter ID / GSTIN" value={draft.transporterId} onChange={(e) => setDraft({ ...draft, transporterId: e.target.value.toUpperCase() })} className="rounded-lg border border-[#e5dfd5] bg-white px-3 py-2 font-mono" />
-              <div className="flex gap-2">
-                <input placeholder="LR/GR No." value={draft.lrNumber} onChange={(e) => setDraft({ ...draft, lrNumber: e.target.value })} className="w-full rounded-lg border border-[#e5dfd5] bg-white px-2.5 py-2" />
-                <input placeholder="km" value={draft.distanceKm} onChange={(e) => setDraft({ ...draft, distanceKm: e.target.value })} className="w-20 rounded-lg border border-[#e5dfd5] bg-white px-2.5 py-2" />
+            {isTransport && (
+              <div className="grid gap-3 sm:grid-cols-3 rounded-xl border border-indigo-100 bg-indigo-50/40 p-4">
+                <div className="sm:col-span-3 font-bold text-indigo-800">
+                  {draft.docType === 'EWAY_BILL' ? 'E-Way Bill Part-B Transport Details' : 'Delivery Challan Dispatch & Driver Details'}
+                </div>
+                {draft.docType === 'EWAY_BILL' && (
+                  <>
+                    <input placeholder="12-Digit E-Way Bill No." value={draft.ewayBillNo} onChange={(e) => setDraft({ ...draft, ewayBillNo: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-white px-3 py-2 font-mono" />
+                    <input placeholder="Valid Until (e.g. 05 Jan 2027)" value={draft.ewayValidUntil} onChange={(e) => setDraft({ ...draft, ewayValidUntil: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" />
+                    <input placeholder="Distance (km)" value={draft.distanceKm} onChange={(e) => setDraft({ ...draft, distanceKm: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" />
+                  </>
+                )}
+                <input placeholder="Vehicle No. (HR-26-DK-8842)" value={draft.vehicleNo} onChange={(e) => setDraft({ ...draft, vehicleNo: e.target.value.toUpperCase() })} className="rounded-lg border border-[#e5dfd5] bg-white px-3 py-2 font-mono uppercase" />
+                <input placeholder="Transporter Name" value={draft.transporterName} onChange={(e) => setDraft({ ...draft, transporterName: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" />
+                <input placeholder="LR / Gate Pass No." value={draft.lrNumber} onChange={(e) => setDraft({ ...draft, lrNumber: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" />
+                {draft.docType === 'DELIVERY_CHALLAN' && (
+                  <>
+                    <input placeholder="Driver Name" value={draft.driverName || ''} onChange={(e) => setDraft({ ...draft, driverName: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" />
+                    <input placeholder="Driver Phone" value={draft.driverPhone || ''} onChange={(e) => setDraft({ ...draft, driverPhone: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" />
+                    <input placeholder="Reason for Dispatch" value={draft.reason || ''} onChange={(e) => setDraft({ ...draft, reason: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" />
+                  </>
+                )}
               </div>
-            </div>
+            )}
+
+            {isNote && (
+              <div className="grid gap-3 sm:grid-cols-3 rounded-xl border border-amber-200 bg-amber-50/50 p-4">
+                <div className="sm:col-span-3 font-bold text-amber-900">Original Invoice / Adjustment Reference</div>
+                <input placeholder="Original Invoice / PO No." value={draft.originalRefNo || ''} onChange={(e) => setDraft({ ...draft, originalRefNo: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-white px-3 py-2 font-mono" />
+                <input type="date" value={draft.originalRefDate || ''} onChange={(e) => setDraft({ ...draft, originalRefDate: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" />
+                <input placeholder="Reason (Return, Discount, Freight...)" value={draft.reason || ''} onChange={(e) => setDraft({ ...draft, reason: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" />
+              </div>
+            )}
+
+            {isQuoteOrProforma && (
+              <div className="grid gap-3 sm:grid-cols-3 rounded-xl border border-sky-100 bg-sky-50/50 p-4">
+                <div className="sm:col-span-3 font-bold text-sky-900">{draft.docType === 'QUOTATION' ? 'Proposal & Project Terms' : 'Advance & Delivery Schedule'}</div>
+                <input placeholder="Validity (e.g. Valid for 15 Days)" value={draft.validDays || ''} onChange={(e) => setDraft({ ...draft, validDays: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" />
+                <input placeholder="Lead Time (e.g. 14–18 Working Days)" value={draft.deliveryTime || ''} onChange={(e) => setDraft({ ...draft, deliveryTime: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" />
+                <input placeholder="Payment Milestones (50% Adv...)" value={draft.paymentSchedule || ''} onChange={(e) => setDraft({ ...draft, paymentSchedule: e.target.value })} className="rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" />
+              </div>
+            )}
 
             {/* Line Items */}
             <div className="space-y-2">
@@ -141,158 +171,21 @@ export default function DocumentModal({
               ))}
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-4">
-              <label className="block"><span className="font-bold text-[#7a7f84]">Discount</span><input type="number" min={0} value={draft.discount} onChange={(e) => setDraft({ ...draft, discount: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
-              <label className="block"><span className="font-bold text-[#7a7f84]">Shipping</span><input type="number" min={0} value={draft.shipping} onChange={(e) => setDraft({ ...draft, shipping: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
-              <label className="block"><span className="font-bold text-[#7a7f84]">Payment Method</span><input value={draft.paymentMethod} onChange={(e) => setDraft({ ...draft, paymentMethod: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
-              <label className="block"><span className="font-bold text-[#7a7f84]">Payment Terms</span><input value={draft.paymentTerms} onChange={(e) => setDraft({ ...draft, paymentTerms: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
-            </div>
-            <textarea rows={2} placeholder="Document notes / remarks..." value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} className="w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
+            {draft.docType !== 'DELIVERY_CHALLAN' && (
+              <div className="grid gap-3 sm:grid-cols-4">
+                <label className="block"><span className="font-bold text-[#7a7f84]">Discount</span><input type="number" min={0} value={draft.discount} onChange={(e) => setDraft({ ...draft, discount: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+                <label className="block"><span className="font-bold text-[#7a7f84]">Shipping</span><input type="number" min={0} value={draft.shipping} onChange={(e) => setDraft({ ...draft, shipping: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+                <label className="block"><span className="font-bold text-[#7a7f84]">Payment Method</span><input value={draft.paymentMethod} onChange={(e) => setDraft({ ...draft, paymentMethod: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+                <label className="block"><span className="font-bold text-[#7a7f84]">Payment Terms</span><input value={draft.paymentTerms} onChange={(e) => setDraft({ ...draft, paymentTerms: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+              </div>
+            )}
           </div>
         )}
 
-        {/* Printable Document Preview */}
+        {/* Shared Purpose-Built Document Preview */}
         {mode === 'preview' && (
-          <div className="p-7 text-xs">
-            <div
-              className={`flex flex-wrap justify-between gap-4 pb-4 ${
-                template.layout === 'modern' ? 'rounded-xl p-5 text-white mb-5' : template.layout === 'minimal' ? 'border-b border-[#e5dfd5] mb-5' : 'border-b-2 mb-5'
-              }`}
-              style={template.layout === 'modern' ? { backgroundColor: template.accentColor } : { borderColor: template.accentColor }}
-            >
-              <div className="flex items-start gap-3">
-                {template.showLogo && (
-                  template.logoUrl ? (
-                    <img src={template.logoUrl} alt="Logo" className="h-14 w-14 rounded-lg object-contain bg-white p-1" />
-                  ) : (
-                    <div
-                      className="grid h-12 w-12 shrink-0 place-items-center rounded-xl font-display text-2xl font-bold"
-                      style={template.layout === 'modern' ? { backgroundColor: 'rgba(255,255,255,0.2)', color: '#fff' } : { backgroundColor: '#141618', color: '#e4c192' }}
-                    >
-                      {(template.companyName || 'A')[0]}
-                    </div>
-                  )
-                )}
-                <div>
-                  <h2 className="font-display text-3xl font-bold leading-tight">{template.companyName}</h2>
-                  {template.showMotto && template.motto && <p className={`text-[11px] ${template.layout === 'modern' ? 'text-white/90' : 'text-[#7a7f84]'}`}>{template.motto}</p>}
-                  <p className={`mt-1 text-[11px] ${template.layout === 'modern' ? 'text-white/85' : 'text-[#4e5358]'}`}>{template.address}</p>
-                  <p className={`text-[11px] ${template.layout === 'modern' ? 'text-white/85' : 'text-[#4e5358]'}`}>{template.phone} • {template.email}</p>
-                  {template.showGstin && (
-                    <p className="mt-0.5 text-[11px] font-mono">
-                      GSTIN: <strong>{template.gstin || '—'}</strong>{template.pan ? ` • PAN: ${template.pan}` : ''}{template.cin ? ` • CIN: ${template.cin}` : ''}
-                    </p>
-                  )}
-                </div>
-              </div>
-              <div className="text-right">
-                <span className="inline-block rounded px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest" style={template.layout === 'modern' ? { backgroundColor: 'rgba(0,0,0,0.2)', color: '#fff' } : { backgroundColor: '#f5ecdf', color: template.accentColor }}>
-                  {meta.title}
-                </span>
-                <p className="mt-1.5 font-mono text-sm font-bold">{draft.docNumber}</p>
-                <p className={template.layout === 'modern' ? 'text-white/85' : 'text-[#7a7f84]'}>Date: {formatDate(draft.docDate)}</p>
-                {draft.linkedOrderNumber && <p className="text-[10px]">Order Ref: {draft.linkedOrderNumber}</p>}
-                {template.showChannel && draft.orderSource && <p className="text-[10px] uppercase">Channel: {draft.orderSource}</p>}
-              </div>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2 mb-5 rounded-xl bg-[#faf8f4] border border-[#efeae1] p-4">
-              <div>
-                <p className="text-[10px] font-bold uppercase text-[#7a7f84]">Billed / Shipped To</p>
-                <p className="font-bold text-sm mt-0.5">{draft.customerName}</p>
-                <p className="text-[#4e5358]">{draft.customerAddress}</p>
-                <p className="text-[#7a7f84]">{draft.customerPhone}{draft.customerEmail ? ` • ${draft.customerEmail}` : ''}</p>
-                {template.showCustomerGstin && draft.customerGstin && (
-                  <p className="font-mono mt-0.5">Customer GSTIN: <strong>{draft.customerGstin}</strong></p>
-                )}
-                <p className="text-[#7a7f84]">Place of Supply: {draft.placeOfSupply || `${template.stateName} (${template.stateCode})`}</p>
-              </div>
-              {(isEway || draft.ewayBillNo || draft.vehicleNo || draft.transporterName) && (
-                <div className="border-t sm:border-t-0 sm:border-l border-[#e5dfd5] pt-2 sm:pt-0 sm:pl-4 space-y-0.5">
-                  <p className="text-[10px] font-bold uppercase text-indigo-700">E-Way Bill / Dispatch Details</p>
-                  {draft.ewayBillNo && <p className="font-mono">E-Way Bill No: <strong>{draft.ewayBillNo}</strong></p>}
-                  {draft.ewayValidUntil && <p>Valid Until: <strong>{draft.ewayValidUntil}</strong></p>}
-                  {draft.vehicleNo && <p className="font-mono">Vehicle No: <strong>{draft.vehicleNo}</strong>{draft.distanceKm ? ` • ${draft.distanceKm} km` : ''}</p>}
-                  {draft.transporterName && <p>Transporter: {draft.transporterName}{draft.transporterId ? ` (${draft.transporterId})` : ''}</p>}
-                  {draft.lrNumber && <p>LR / Dispatch Doc: {draft.lrNumber}</p>}
-                </div>
-              )}
-            </div>
-
-            <table className="w-full text-left mb-5">
-              <thead>
-                <tr className="border-b border-[#141618] text-[10px] uppercase tracking-wider text-[#7a7f84]">
-                  <th className="py-2">#</th>
-                  <th className="py-2">Description</th>
-                  {template.showHsn && <th className="py-2">HSN/SAC</th>}
-                  <th className="py-2 text-center">Qty</th>
-                  <th className="py-2 text-right">Rate</th>
-                  <th className="py-2 text-right">GST%</th>
-                  <th className="py-2 text-right">Amount</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#efeae1]">
-                {draft.items.map((it, i) => (
-                  <tr key={i}>
-                    <td className="py-2.5 text-[#7a7f84]">{i + 1}</td>
-                    <td className="py-2.5 font-semibold">{it.name}</td>
-                    {template.showHsn && <td className="py-2.5 font-mono">{it.hsnCode}</td>}
-                    <td className="py-2.5 text-center">{it.qty}</td>
-                    <td className="py-2.5 text-right">{formatMoney(it.unitPrice, currency)}</td>
-                    <td className="py-2.5 text-right">{it.taxPercent}%</td>
-                    <td className="py-2.5 text-right font-semibold">{formatMoney(it.unitPrice * it.qty, currency)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-
-            <div className="grid gap-5 sm:grid-cols-2 items-start">
-              <div className="space-y-3">
-                {template.showBankDetails && (
-                  <div className="rounded-lg border border-[#efeae1] bg-[#faf8f4] p-3 text-[11px]">
-                    <p className="font-bold uppercase text-[10px] text-[#926632]">Bank & Payment Details</p>
-                    <p className="mt-1">{template.bankName} • {template.accountHolder}</p>
-                    <p className="font-mono">A/C: {template.accountNumber} • IFSC: {template.ifsc}</p>
-                    {template.upiId && <p>UPI: <strong>{template.upiId}</strong></p>}
-                  </div>
-                )}
-                {draft.notes && <div className="text-[11px]"><strong>Notes:</strong> {draft.notes}</div>}
-                {template.showTerms && template.terms && (
-                  <div className="text-[10px] text-[#7a7f84] whitespace-pre-line">
-                    <strong className="block text-[#4e5358] mb-0.5">Terms & Conditions</strong>
-                    {template.terms}
-                  </div>
-                )}
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex justify-between"><span>Subtotal</span><span>{formatMoney(totals.subtotal, currency)}</span></div>
-                {totals.discount > 0 && <div className="flex justify-between"><span>Discount</span><span>−{formatMoney(totals.discount, currency)}</span></div>}
-                {draft.taxMode === 'INTRA' ? (
-                  <>
-                    <div className="flex justify-between text-[#4e5358]"><span>CGST</span><span>{formatMoney(Math.round(totals.tax / 2), currency)}</span></div>
-                    <div className="flex justify-between text-[#4e5358]"><span>SGST</span><span>{formatMoney(totals.tax - Math.round(totals.tax / 2), currency)}</span></div>
-                  </>
-                ) : (
-                  <div className="flex justify-between text-[#4e5358]"><span>IGST</span><span>{formatMoney(totals.tax, currency)}</span></div>
-                )}
-                {draft.shipping > 0 && <div className="flex justify-between"><span>Shipping</span><span>{formatMoney(draft.shipping, currency)}</span></div>}
-                <div className="flex justify-between border-t-2 pt-2 text-base font-bold" style={{ borderColor: template.accentColor }}>
-                  <span>Grand Total</span><span>{formatMoney(totals.total, currency)}</span>
-                </div>
-                {template.showSignature && (
-                  <div className="pt-10 text-right">
-                    <div className="ml-auto w-44 border-b border-[#141618]" />
-                    <p className="mt-1 text-[10px] font-bold uppercase text-[#7a7f84]">{template.signatoryLabel}</p>
-                    <p className="text-[10px] text-[#7a7f84]">For {template.companyName}</p>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {template.footerNote && (
-              <p className="mt-6 border-t border-[#efeae1] pt-3 text-center text-[11px] text-[#7a7f84]">{template.footerNote}</p>
-            )}
+          <div className="p-4 sm:p-6 bg-[#f4f2ee]">
+            <BillingDocumentPreview doc={draft} template={template} currency={currency} />
           </div>
         )}
       </div>

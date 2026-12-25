@@ -343,6 +343,13 @@ export type InvoiceDocType =
   | 'DEBIT_NOTE'
   | 'QUOTATION';
 
+export interface DocTypeConfig {
+  subtitle: string;
+  terms: string;
+  extraNote: string;
+  validityLabel: string;
+}
+
 export interface InvoiceTemplate {
   companyName: string;
   motto: string;
@@ -374,6 +381,7 @@ export interface InvoiceTemplate {
   showSignature: boolean;
   showTerms: boolean;
   showChannel: boolean;
+  docConfigs?: Partial<Record<InvoiceDocType, DocTypeConfig>>;
 }
 
 export interface BillingDocItem {
@@ -411,6 +419,17 @@ export interface BillingDocument {
   lrNumber: string;
   distanceKm: string;
   supplyType: string;
+  reason?: string;
+  originalRefNo?: string;
+  originalRefDate?: string;
+  driverName?: string;
+  driverPhone?: string;
+  vehicleType?: string;
+  validDays?: string;
+  paymentSchedule?: string;
+  deliveryTime?: string;
+  warrantyNote?: string;
+  copyLabel?: string;
   items: BillingDocItem[];
   discount: number;
   shipping: number;
