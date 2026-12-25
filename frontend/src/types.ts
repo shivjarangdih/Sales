@@ -343,11 +343,37 @@ export type InvoiceDocType =
   | 'DEBIT_NOTE'
   | 'QUOTATION';
 
+export type DocBlockType = 'text' | 'image' | 'badge' | 'divider' | 'box';
+export type DocBlockPlacement = 'above_header' | 'after_header' | 'after_party' | 'after_table' | 'footer' | 'floating';
+export type DocSectionKey = 'header' | 'party' | 'table' | 'summary' | 'footer';
+
+export interface DocCustomBlock {
+  id: string;
+  type: DocBlockType;
+  content: string;
+  title?: string;
+  placement: DocBlockPlacement;
+  align: 'left' | 'center' | 'right';
+  color: string;
+  bgColor: string;
+  fontSize: number;
+  bold?: boolean;
+  italic?: boolean;
+  bordered?: boolean;
+  widthPx?: number;
+  x?: number;
+  y?: number;
+  rotate?: number;
+  opacity?: number;
+}
+
 export interface DocTypeConfig {
   subtitle: string;
   terms: string;
   extraNote: string;
   validityLabel: string;
+  sectionOrder?: DocSectionKey[];
+  customBlocks?: DocCustomBlock[];
 }
 
 export interface InvoiceTemplate {
