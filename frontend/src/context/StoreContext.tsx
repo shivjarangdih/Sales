@@ -12,6 +12,7 @@ import type {
   EmailTriggers,
   InvoiceTemplate,
   Order,
+  OtpChallengeInfo,
   PageContent,
   Product,
   Promotion,
@@ -50,6 +51,21 @@ interface ToastItem {
 
 type StoredUser = User & { password?: string };
 
+interface PreviewOtpRecord {
+  challengeId: string;
+  userId: string;
+  email: string;
+  name: string;
+  role: User['role'];
+  purpose: 'staff_login' | 'admin_activation';
+  code: string;
+  expiresAt: number;
+}
+
+export type LoginStepResult =
+  | { otpRequired: false; user: User }
+  | { otpRequired: true; challenge: OtpChallengeInfo };
+
 interface StoreContextValue {
   loading: boolean;
   demoMode: boolean;
@@ -82,7 +98,11 @@ interface StoreContextValue {
   removeFromCart: (key: string) => void;
   clearCart: () => void;
   toggleWishlist: (productId: string) => void;
-  login: (email: string, password: string) => Promise<User>;
+  login: (email: string, password: string) => Promise<LoginStepResult>;
+  verifyLoginOtp: (challengeId: string, code: string) => Promise<User>;
+  resendLoginOtp: (challengeId: string) => Promise<OtpChallengeInfo>;
+  sendAccountActivationOtp: (userId: string) => Promise<OtpChallengeInfo>;
+  verifyAccountActivationOtp: (userId: string, challengeId: string, code: string) => Promise<User>;
   register: (payload: {
     name: string; email: string; password: string; phone?: string; city?: string;
     companyName?: string; gstin?: string; address?: string; stateName?: string; stateCode?: string; pincode?: string;
@@ -134,6 +154,8 @@ const DEFAULT_PASSWORDS: Record<string, string> = {
 
 const SEEDED_USERS: StoredUser[] = DEMO_USERS.map((u) => ({
   ...u,
+  accountActivated: true,
+  activatedAt: u.joinedAt || new Date().toISOString(),
   password: DEFAULT_PASSWORDS[u.email.toLowerCase()] || 'user123'
 }));
 
@@ -170,6 +192,9 @@ const DEFAULT_EMAIL_SETTINGS: EmailSettings = {
   smtpUser: '',
   provider: 'preview',
   autoSendEnabled: true,
+  emailActivated: false,
+  requireStaffOtp: true,
+  requireAdminActivationOtp: true,
   triggers: {
     orderPlaced: true,
     orderStatusChanged: true,
@@ -242,6 +267,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   });
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const otpStoreRef = useRef<Record<string, PreviewOtpRecord>>({});
 
   const [cart, setCart] = useState<CartItem[]>(() => {
     try { return JSON.parse(localStorage.getItem(CART_KEY) || '[]'); } catch { return []; }
@@ -323,6 +349,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       safe.status !== user.status ||
       safe.name !== user.name ||
       safe.vendorId !== user.vendorId ||
+      (safe.accountActivated !== false) !== (user.accountActivated !== false) ||
       JSON.stringify(safe.customPermissions ?? null) !== JSON.stringify(user.customPermissions ?? null)
     ) {
       setUser(safe);
@@ -470,15 +497,84 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
-  const login = async (email: string, password: string): Promise<User> => {
+  const appendOtpLog = useCallback((toEmail: string, subject: string, body: string, event: string, ccEmail = '') => {
+    const entry: EmailLogEntry = {
+      id: `eml-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+      fromEmail: emailSettings.fromEmail,
+      toEmail,
+      ccEmail,
+      subject,
+      body,
+      event,
+      status: 'LOGGED',
+      createdAt: new Date().toISOString()
+    };
+    setEmailLogs((prev) => [entry, ...prev].slice(0, 200));
+  }, [emailSettings.fromEmail]);
+
+  const makePreviewOtp = useCallback((target: StoredUser, purpose: 'staff_login' | 'admin_activation'): OtpChallengeInfo => {
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const challengeId = `otp-${Date.now()}-${Math.floor(Math.random() * 9999)}`;
+    const expiresAt = Date.now() + 10 * 60 * 1000;
+    otpStoreRef.current[challengeId] = {
+      challengeId,
+      userId: target.id,
+      email: target.email,
+      name: target.name,
+      role: target.role,
+      purpose,
+      code,
+      expiresAt
+    };
+    if (purpose === 'staff_login') {
+      appendOtpLog(
+        target.email,
+        `Login OTP: ${code} | ${emailSettings.senderName}`,
+        `Hi ${target.name},\n\nYour 6-digit login verification OTP for ${emailSettings.senderName} (${target.role} portal) is:\n\n${code}\n\nThis code expires in 10 minutes. Do not share this code with anyone.`,
+        'staff_login_otp'
+      );
+    } else {
+      appendOtpLog(
+        target.email,
+        `Account Activation OTP: ${code} (${target.name}) | ${emailSettings.senderName}`,
+        `Hello,\n\nAn Admin activation OTP was requested for:\n• Name: ${target.name}\n• Email: ${target.email}\n• Role: ${target.role}\n\n6-Digit Activation OTP: ${code}\n\nEnter this OTP in Admin Console to unlock and activate this account. Expires in 10 minutes.`,
+        'account_activation_otp',
+        emailSettings.adminNotifyEmail
+      );
+    }
+    return {
+      challengeId,
+      email: target.email,
+      name: target.name,
+      role: target.role,
+      purpose,
+      expiresAt,
+      previewOtp: code
+    };
+  }, [appendOtpLog, emailSettings.senderName, emailSettings.adminNotifyEmail]);
+
+  const login = async (email: string, password: string): Promise<LoginStepResult> => {
     if (!demoMode && isApiConfigured()) {
-      const res = await apiRequest<{ token: string; user: User }>('/api/auth/login', {
+      const res = await apiRequest<any>('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email, password })
       });
+      if (res.otpRequired) {
+        return {
+          otpRequired: true,
+          challenge: {
+            challengeId: res.challengeId,
+            email: res.email,
+            name: res.name,
+            role: res.role,
+            purpose: 'staff_login',
+            expiresAt: res.expiresAt
+          }
+        };
+      }
       setToken(res.token);
       setUser(res.user);
-      return res.user;
+      return { otpRequired: false, user: res.user };
     }
     const clean = email.trim().toLowerCase();
     const match = localUsers.find((u) => u.email.toLowerCase() === clean);
@@ -488,9 +584,133 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (match.status === 'BLOCKED') {
       throw new Error('This account has been suspended by Admin.');
     }
+    // Enforce Email OTP for ALL staff / created roles once Company Email is activated!
+    if (emailSettings.emailActivated && emailSettings.requireStaffOtp !== false && match.role !== 'CUSTOMER') {
+      const challenge = makePreviewOtp(match, 'staff_login');
+      logActivity(`Login OTP sent to ${match.email} (${match.role})`, 'security', match.name);
+      return { otpRequired: true, challenge };
+    }
     const { password: _, ...safe } = match;
     setUser(safe);
+    return { otpRequired: false, user: safe };
+  };
+
+  const verifyLoginOtp = async (challengeId: string, code: string): Promise<User> => {
+    if (!demoMode && isApiConfigured()) {
+      const res = await apiRequest<{ token: string; user: User }>('/api/auth/verify-otp', {
+        method: 'POST',
+        body: JSON.stringify({ challengeId, code })
+      });
+      setToken(res.token);
+      setUser(res.user);
+      return res.user;
+    }
+    const rec = otpStoreRef.current[challengeId];
+    if (!rec || rec.purpose !== 'staff_login') {
+      throw new Error('Invalid or expired OTP session. Please sign in again.');
+    }
+    if (Date.now() > rec.expiresAt) {
+      throw new Error('OTP expired. Please click Resend OTP.');
+    }
+    if (rec.code !== code.trim()) {
+      throw new Error('Incorrect 6-digit OTP code. Please try again.');
+    }
+    const match = localUsers.find((u) => u.id === rec.userId);
+    if (!match) throw new Error('Account not found.');
+    if (match.status === 'BLOCKED') throw new Error('This account has been suspended by Admin.');
+    delete otpStoreRef.current[challengeId];
+    const { password: _, ...safe } = match;
+    setUser(safe);
+    logActivity(`Verified Email OTP login for ${safe.email} (${safe.role})`, 'security', safe.name);
     return safe;
+  };
+
+  const resendLoginOtp = async (challengeId: string): Promise<OtpChallengeInfo> => {
+    if (!demoMode && isApiConfigured()) {
+      const res = await apiRequest<any>('/api/auth/resend-otp', {
+        method: 'POST',
+        body: JSON.stringify({ challengeId })
+      });
+      return {
+        challengeId: res.challengeId,
+        email: res.email,
+        name: res.name,
+        role: res.role,
+        purpose: 'staff_login',
+        expiresAt: res.expiresAt
+      };
+    }
+    const old = otpStoreRef.current[challengeId];
+    if (!old) throw new Error('OTP session expired. Please sign in again.');
+    const match = localUsers.find((u) => u.id === old.userId);
+    if (!match) throw new Error('Account not found.');
+    delete otpStoreRef.current[challengeId];
+    return makePreviewOtp(match, 'staff_login');
+  };
+
+  const sendAccountActivationOtp = async (userId: string): Promise<OtpChallengeInfo> => {
+    if (!demoMode && isApiConfigured()) {
+      const res = await apiRequest<any>(`/api/users/${userId}/send-activation-otp`, {
+        method: 'POST'
+      });
+      return {
+        challengeId: res.challengeId,
+        email: res.email,
+        name: res.name,
+        role: res.role,
+        purpose: 'admin_activation',
+        expiresAt: res.expiresAt
+      };
+    }
+    const target = localUsers.find((u) => u.id === userId);
+    if (!target) throw new Error('User not found.');
+    const ch = makePreviewOtp(target, 'admin_activation');
+    logActivity(`Sent Account Activation OTP for ${target.email} (${target.role})`, 'security');
+    return ch;
+  };
+
+  const verifyAccountActivationOtp = async (userId: string, challengeId: string, code: string): Promise<User> => {
+    if (!demoMode && isApiConfigured()) {
+      const updated = await apiRequest<User>(`/api/users/${userId}/activate-with-otp`, {
+        method: 'POST',
+        body: JSON.stringify({ challengeId, code })
+      });
+      setLocalUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, ...updated } : u)));
+      return updated;
+    }
+    const rec = otpStoreRef.current[challengeId];
+    if (!rec || rec.userId !== userId || rec.purpose !== 'admin_activation') {
+      throw new Error('Invalid or expired activation OTP. Click Resend.');
+    }
+    if (Date.now() > rec.expiresAt) {
+      throw new Error('Activation OTP expired. Click Resend.');
+    }
+    if (rec.code !== code.trim()) {
+      throw new Error('Incorrect 6-digit activation OTP.');
+    }
+    delete otpStoreRef.current[challengeId];
+    const activatedAt = new Date().toISOString();
+    let updatedSafe: User | null = null;
+    setLocalUsers((prev) =>
+      prev.map((u) => {
+        if (u.id !== userId) return u;
+        const next = { ...u, accountActivated: true, activatedAt };
+        const { password: _, ...safe } = next;
+        updatedSafe = safe;
+        return next;
+      })
+    );
+    const target = updatedSafe as User | null;
+    if (!target) throw new Error('User not found.');
+    appendOtpLog(
+      target.email,
+      `Your Account Is Now Activated | ${emailSettings.senderName}`,
+      `Hi ${target.name},\n\nYour ${emailSettings.senderName} account (${target.role}) has been verified and activated by Admin via Email OTP. All features are now unlocked!`,
+      'account_activated'
+    );
+    logActivity(`Activated account ${target.email} (${target.role}) via Email OTP`, 'security');
+    toast(`Account ${target.email} activated & unlocked live!`, 'success');
+    return target;
   };
 
   const saveEmailSettings = async (next: EmailSettings) => {
@@ -585,12 +805,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       stateCode: payload.stateCode?.trim() || '',
       pincode: payload.pincode?.trim() || '',
       source: 'ONLINE',
+      accountActivated: false,
+      activatedAt: null,
       vendorId: null, totalOrders: 0, totalSpent: 0, joinedAt: new Date().toISOString()
     };
     setLocalUsers((prev) => [created, ...prev]);
     const { password: _, ...safe } = created;
     setUser(safe);
-    logActivity(`New customer registered: ${safe.name} (${safe.email})`, 'users', safe.name);
+    logActivity(`New customer registered (pending Admin OTP activation): ${safe.name} (${safe.email})`, 'users', safe.name);
     const rendered = renderEmailTemplate(getEmailTemplate(emailSettings, 'customerSignup'), {
       customer_name: safe.name,
       email: safe.email,
@@ -700,7 +922,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         emailSettings, emailLogs,
         user, cart, wishlist, toasts, demoOrders,
         toast, setCurrency, addToCart, updateCartQty, removeFromCart, clearCart, toggleWishlist,
-        login, register, logout, refreshStore, savePageContent, saveRolePermissions, saveInvoiceTemplate, saveEmailSettings, sendStatusEmail, setBillingDocs, logActivity, recordDemoOrder,
+        login, verifyLoginOtp, resendLoginOtp, sendAccountActivationOtp, verifyAccountActivationOtp,
+        register, logout, refreshStore, savePageContent, saveRolePermissions, saveInvoiceTemplate, saveEmailSettings, sendStatusEmail, setBillingDocs, logActivity, recordDemoOrder,
         setLocalProducts: setProducts, setLocalSettings: setSettings,
         setLocalCategories: setCategories, setLocalCoupons: setCoupons,
         setLocalReviews: setReviews, setLocalPromotions: setPromotions,

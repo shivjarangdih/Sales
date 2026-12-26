@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma, logAudit } from '../db.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
+import { deliverOtpEmail, generateSixDigitOtp, getEmailSecuritySettings, hashOtp } from '../lib/otp.js';
 
 export const usersRouter = Router();
 
@@ -12,6 +13,8 @@ function serializeUser(u: any) {
   const { customPermissionsJson, ...rest } = u;
   return {
     ...rest,
+    accountActivated: u.accountActivated !== false,
+    activatedAt: u.activatedAt || null,
     customPermissions: Array.isArray(customPermissionsJson) ? customPermissionsJson : null,
     totalSpent: Number(u.totalSpent)
   };
@@ -50,7 +53,7 @@ usersRouter.get('/', requireRole('ADMIN', 'MANAGER', 'SUPERVISOR', 'TELECALLER')
       id: true, name: true, email: true, role: true, status: true, phone: true, city: true,
       address: true, companyName: true, gstin: true, pan: true, stateName: true, stateCode: true,
       pincode: true, source: true, notes: true, customPermissionsJson: true,
-      vendorId: true, totalOrders: true, totalSpent: true, joinedAt: true
+      vendorId: true, totalOrders: true, totalSpent: true, accountActivated: true, activatedAt: true, joinedAt: true
     },
     orderBy: { joinedAt: 'desc' }
   });
@@ -112,12 +115,14 @@ usersRouter.post('/', requireRole('ADMIN', 'MANAGER', 'SUPERVISOR', 'TELECALLER'
       source: parsed.data.source.trim(),
       notes: parsed.data.notes.trim(),
       customPermissionsJson: parsed.data.customPermissions === undefined ? undefined : (parsed.data.customPermissions ?? undefined),
-      vendorId: parsed.data.vendorId || null
+      vendorId: parsed.data.vendorId || null,
+      accountActivated: false,
+      activatedAt: null
     },
     select: {
       id: true, name: true, email: true, role: true, status: true, phone: true, city: true,
       address: true, source: true, notes: true, customPermissionsJson: true,
-      vendorId: true, totalOrders: true, totalSpent: true, joinedAt: true
+      vendorId: true, totalOrders: true, totalSpent: true, accountActivated: true, activatedAt: true, joinedAt: true
     }
   });
   await logAudit({ userId: req.user!.id, actor: req.user!.name, action: `Created user ${created.email} (${created.role})`, category: 'users' });
@@ -170,10 +175,78 @@ usersRouter.patch('/:id', requireRole('ADMIN', 'MANAGER', 'SUPERVISOR', 'TELECAL
     select: {
       id: true, name: true, email: true, role: true, status: true, phone: true, city: true,
       address: true, source: true, notes: true, customPermissionsJson: true,
-      vendorId: true, totalOrders: true, totalSpent: true, joinedAt: true
+      vendorId: true, totalOrders: true, totalSpent: true, accountActivated: true, activatedAt: true, joinedAt: true
     }
   });
   await logAudit({ userId: req.user!.id, actor: req.user!.name, action: `Updated user ${updated.email}`, category: 'users' });
+  res.json(serializeUser(updated));
+});
+
+usersRouter.post('/:id/send-activation-otp', requireRole('ADMIN'), async (req, res) => {
+  const target = await prisma.user.findUnique({ where: { id: String(req.params.id) } });
+  if (!target) { res.status(404).json({ error: 'User not found.' }); return; }
+  const emailCfg = await getEmailSecuritySettings();
+  const code = generateSixDigitOtp();
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+  const challenge = await prisma.otpToken.create({
+    data: {
+      userId: target.id,
+      email: target.email,
+      purpose: 'admin_activation',
+      codeHash: hashOtp(code),
+      expiresAt
+    }
+  });
+  await deliverOtpEmail({
+    toEmail: target.email,
+    ccEmail: emailCfg.adminNotifyEmail,
+    subject: `Account Activation OTP: ${code} (${target.name}) | ${emailCfg.senderName}`,
+    body: `Hello,\n\nAn Admin activation OTP was requested for account:\n• Name: ${target.name}\n• Email: ${target.email}\n• Role: ${target.role}\n\n6-Digit Activation OTP: ${code}\n\nShare/enter this OTP in Admin Console to unlock and activate this account. Expires in 10 minutes.`,
+    event: 'account_activation_otp'
+  });
+  await logAudit({ userId: req.user!.id, actor: req.user!.name, action: `Sent activation OTP for ${target.email} (${target.role})`, category: 'security' });
+  res.json({ challengeId: challenge.id, email: target.email, name: target.name, role: target.role, expiresAt: expiresAt.getTime() });
+});
+
+usersRouter.post('/:id/activate-with-otp', requireRole('ADMIN'), async (req, res) => {
+  const schema = z.object({
+    challengeId: z.string().min(1),
+    code: z.string().trim().length(6)
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: 'Enter a valid 6-digit OTP.' }); return; }
+  const id = String(req.params.id);
+  const challenge = await prisma.otpToken.findUnique({ where: { id: parsed.data.challengeId } });
+  if (!challenge || challenge.userId !== id || challenge.purpose !== 'admin_activation' || challenge.consumedAt) {
+    res.status(401).json({ error: 'Invalid or already used activation OTP.' });
+    return;
+  }
+  if (challenge.expiresAt.getTime() < Date.now()) {
+    res.status(401).json({ error: 'Activation OTP expired. Please resend OTP.' });
+    return;
+  }
+  if (challenge.codeHash !== hashOtp(parsed.data.code)) {
+    res.status(401).json({ error: 'Incorrect OTP code. Please try again.' });
+    return;
+  }
+  await prisma.otpToken.update({ where: { id: challenge.id }, data: { consumedAt: new Date() } });
+  const updated = await prisma.user.update({
+    where: { id },
+    data: { accountActivated: true, activatedAt: new Date() },
+    select: {
+      id: true, name: true, email: true, role: true, status: true, phone: true, city: true,
+      address: true, source: true, notes: true, customPermissionsJson: true,
+      vendorId: true, totalOrders: true, totalSpent: true, accountActivated: true, activatedAt: true, joinedAt: true
+    }
+  });
+  const emailCfg = await getEmailSecuritySettings();
+  await deliverOtpEmail({
+    toEmail: updated.email,
+    subject: `Your Account Is Now Activated | ${emailCfg.senderName}`,
+    body: `Hi ${updated.name},\n\nYour ${emailCfg.senderName} account (${updated.role}) has been verified and activated by Admin. All features are now unlocked!\n\nWelcome aboard.`,
+    event: 'account_activated'
+  });
+  await logAudit({ userId: req.user!.id, actor: req.user!.name, action: `Activated account ${updated.email} via Email OTP`, category: 'security' });
   res.json(serializeUser(updated));
 });
 

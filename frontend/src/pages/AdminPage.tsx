@@ -17,7 +17,7 @@ import { ALL_DOC_TYPES, DOC_TYPE_META, generateDocNumber, orderToBillingDoc, ven
 import { getEmailTemplate, renderEmailTemplate } from '../lib/emailDefaults';
 import { getLatestTrackingEvent, getOrderStatusMeta, isActiveOrder, isCompletedOrder, ORDER_STATUSES } from '../lib/orderStatus';
 import type {
-  AuditLog, BillingDocument, ContactQuery, Coupon, Order, OrderSource, OrderTrackingEvent, PermissionKey, Product, Review, RolePermissionsMap, User, UserRole, Vendor, VendorQuote
+  AuditLog, BillingDocument, ContactQuery, Coupon, Order, OrderSource, OrderTrackingEvent, OtpChallengeInfo, PermissionKey, Product, Review, RolePermissionsMap, User, UserRole, Vendor, VendorQuote
 } from '../types';
 import PageDesignerEditor from '../components/PageDesignerEditor';
 import OfflineOrderModal from '../components/OfflineOrderModal';
@@ -26,6 +26,9 @@ import InvoiceDesignerPanel from '../components/InvoiceDesignerPanel';
 import DocumentModal from '../components/DocumentModal';
 import EmailSettingsPanel from '../components/EmailSettingsPanel';
 import OrderTrackingModal from '../components/OrderTrackingModal';
+import OtpVerifyForm from '../components/OtpVerifyForm';
+import PendingActivationBanner from '../components/PendingActivationBanner';
+import ActivateUserOtpModal from '../components/ActivateUserOtpModal';
 
 type ViewId =
   | 'dashboard'
@@ -80,7 +83,8 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
     user, demoMode, settings, categories, products, coupons, reviews, demoOrders,
     vendors: storeVendors, contacts: storeContacts, vendorQuotes: storeVendorQuotes, localUsers, rolePermissions,
     auditLogs: storeAuditLogs, invoiceTemplate, billingDocs, emailSettings, emailLogs,
-    login, logout, toast, saveRolePermissions, sendStatusEmail, setBillingDocs, logActivity,
+    login, verifyLoginOtp, resendLoginOtp, sendAccountActivationOtp, verifyAccountActivationOtp,
+    logout, toast, saveRolePermissions, sendStatusEmail, setBillingDocs, logActivity,
     setLocalProducts, setLocalSettings, setLocalCategories, setLocalCoupons,
     setLocalReviews, setLocalVendors, setLocalContacts, setLocalVendorQuotes, setLocalUsers, setLocalOrders, resetDemoDatabase
   } = useStore();
@@ -96,6 +100,8 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
   const [loginEmail, setLoginEmail] = useState(defaultMode === 'vendor' ? 'vendor@adityadecor.in' : 'admin@adityadecor.in');
   const [loginPass, setLoginPass] = useState(defaultMode === 'vendor' ? 'vendor123' : 'admin123');
   const [loginBusy, setLoginBusy] = useState(false);
+  const [loginOtpChallenge, setLoginOtpChallenge] = useState<OtpChallengeInfo | null>(null);
+  const [activatingUser, setActivatingUser] = useState<User | null>(null);
 
   // Live API-backed lists (used when VITE_API_URL is connected)
   const [apiProducts, setApiProducts] = useState<Product[]>(products);
@@ -217,20 +223,51 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
     }
   }, [loadApiData, demoMode, user]);
 
+  const finishPortalLogin = (u: User) => {
+    if (u.role === 'CUSTOMER') {
+      logout();
+      toast('Staff, Designer, or Vendor account required.', 'error');
+      return;
+    }
+    setLoginOtpChallenge(null);
+    if (u.role === 'DESIGNER' && !Array.isArray(u.customPermissions)) { navigate('/designer'); return; }
+    setView('dashboard');
+    toast(
+      u.accountActivated === false
+        ? `Signed in as ${u.name} (Pending Admin OTP Activation — dimmed until activated)`
+        : `Welcome, ${u.name}!`,
+      u.accountActivated === false ? 'info' : 'success'
+    );
+  };
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginBusy(true);
     try {
-      const u = await login(loginEmail, loginPass);
-      if (u.role === 'CUSTOMER') {
-        logout();
-        toast('Staff, Designer, or Vendor account required.', 'error');
+      const res = await login(loginEmail, loginPass);
+      if (res.otpRequired) {
+        setLoginOtpChallenge(res.challenge);
+        toast(`6-digit OTP sent to ${res.challenge.email}`, 'info');
         return;
       }
-      if (u.role === 'DESIGNER' && !Array.isArray(u.customPermissions)) { navigate('/designer'); return; }
-      setView('dashboard');
-      toast(`Welcome, ${u.name}!`, 'success');
+      finishPortalLogin(res.user);
     } catch (err: any) { toast(err.message, 'error'); } finally { setLoginBusy(false); }
+  };
+
+  const handleVerifyLoginOtp = async (code: string) => {
+    if (!loginOtpChallenge) return;
+    setLoginBusy(true);
+    try {
+      const u = await verifyLoginOtp(loginOtpChallenge.challengeId, code);
+      finishPortalLogin(u);
+    } catch (err: any) { toast(err.message, 'error'); } finally { setLoginBusy(false); }
+  };
+
+  const handleResendLoginOtp = async () => {
+    if (!loginOtpChallenge) return;
+    const next = await resendLoginOtp(loginOtpChallenge.challengeId);
+    setLoginOtpChallenge(next);
+    toast(`New OTP sent to ${next.email}`, 'info');
   };
 
   if (!user || !isStaffRole(user.role)) {
@@ -244,30 +281,48 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
               <p className="text-[11px] uppercase tracking-widest text-[#7a7f84]">{defaultMode === 'vendor' ? 'Vendor Portal' : 'Staff & Admin Console'}</p>
             </div>
           </div>
-          <h1 className="font-display text-3xl font-bold">{defaultMode === 'vendor' ? 'Vendor Sign In' : 'Staff Sign In'}</h1>
-          <form onSubmit={handleLogin} className="mt-5 space-y-3">
-            <input required type="email" value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} placeholder="Email" className="w-full rounded-xl border border-[#e5dfd5] bg-[#faf8f4] px-3.5 py-2.5 text-sm outline-none focus:border-[#b8864b]" />
-            <input required type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} placeholder="Password" className="w-full rounded-xl border border-[#e5dfd5] bg-[#faf8f4] px-3.5 py-2.5 text-sm outline-none focus:border-[#b8864b]" />
-            <button disabled={loginBusy} type="submit" className="w-full rounded-xl bg-[#141618] py-2.5 text-sm font-semibold text-white hover:bg-[#926632] cursor-pointer">
-              {loginBusy ? 'Signing in...' : 'Enter Portal'}
-            </button>
-          </form>
-          <div className="mt-4 rounded-xl border border-[#e2d1b6] bg-[#f5ecdf] p-3 text-xs">
-            <strong>Demo Staff Access (click to fill):</strong>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              <button type="button" onClick={() => { setLoginEmail('admin@adityadecor.in'); setLoginPass('admin123'); }} className="rounded-lg border border-[#b8864b] bg-white px-2.5 py-1 font-semibold cursor-pointer">Admin</button>
-              <button type="button" onClick={() => { setLoginEmail('manager@adityadecor.in'); setLoginPass('manager123'); }} className="rounded-lg border border-[#b8864b] bg-white px-2.5 py-1 font-semibold cursor-pointer">Manager</button>
-              <button type="button" onClick={() => { setLoginEmail('supervisor@adityadecor.in'); setLoginPass('supervisor123'); }} className="rounded-lg border border-[#b8864b] bg-white px-2.5 py-1 font-semibold cursor-pointer">Supervisor</button>
-              <button type="button" onClick={() => { setLoginEmail('telecaller@adityadecor.in'); setLoginPass('telecaller123'); }} className="rounded-lg border border-[#b8864b] bg-white px-2.5 py-1 font-semibold cursor-pointer">Telecaller</button>
-              <button type="button" onClick={() => { setLoginEmail('designer@adityadecor.in'); setLoginPass('designer123'); }} className="rounded-lg border border-[#b8864b] bg-white px-2.5 py-1 font-semibold cursor-pointer">Designer</button>
-              <button type="button" onClick={() => { setLoginEmail('vendor@adityadecor.in'); setLoginPass('vendor123'); }} className="rounded-lg border border-[#b8864b] bg-white px-2.5 py-1 font-semibold cursor-pointer">Vendor</button>
-              <Link to="/" className="ml-auto self-center font-semibold text-[#926632] hover:underline">← Storefront</Link>
+          <h1 className="font-display text-3xl font-bold">
+            {loginOtpChallenge ? 'Verify Email OTP' : defaultMode === 'vendor' ? 'Vendor Sign In' : 'Staff Sign In'}
+          </h1>
+          {loginOtpChallenge ? (
+            <div className="mt-5">
+              <OtpVerifyForm
+                challenge={loginOtpChallenge}
+                busy={loginBusy}
+                onVerify={handleVerifyLoginOtp}
+                onResend={handleResendLoginOtp}
+                onCancel={() => setLoginOtpChallenge(null)}
+              />
             </div>
-          </div>
+          ) : (
+            <>
+              <form onSubmit={handleLogin} className="mt-5 space-y-3">
+                <input required type="email" value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} placeholder="Email" className="w-full rounded-xl border border-[#e5dfd5] bg-[#faf8f4] px-3.5 py-2.5 text-sm outline-none focus:border-[#b8864b]" />
+                <input required type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} placeholder="Password" className="w-full rounded-xl border border-[#e5dfd5] bg-[#faf8f4] px-3.5 py-2.5 text-sm outline-none focus:border-[#b8864b]" />
+                <button disabled={loginBusy} type="submit" className="w-full rounded-xl bg-[#141618] py-2.5 text-sm font-semibold text-white hover:bg-[#926632] cursor-pointer">
+                  {loginBusy ? 'Signing in...' : 'Enter Portal'}
+                </button>
+              </form>
+              <div className="mt-4 rounded-xl border border-[#e2d1b6] bg-[#f5ecdf] p-3 text-xs">
+                <strong>Demo Staff Access (click to fill):</strong>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <button type="button" onClick={() => { setLoginEmail('admin@adityadecor.in'); setLoginPass('admin123'); }} className="rounded-lg border border-[#b8864b] bg-white px-2.5 py-1 font-semibold cursor-pointer">Admin</button>
+                  <button type="button" onClick={() => { setLoginEmail('manager@adityadecor.in'); setLoginPass('manager123'); }} className="rounded-lg border border-[#b8864b] bg-white px-2.5 py-1 font-semibold cursor-pointer">Manager</button>
+                  <button type="button" onClick={() => { setLoginEmail('supervisor@adityadecor.in'); setLoginPass('supervisor123'); }} className="rounded-lg border border-[#b8864b] bg-white px-2.5 py-1 font-semibold cursor-pointer">Supervisor</button>
+                  <button type="button" onClick={() => { setLoginEmail('telecaller@adityadecor.in'); setLoginPass('telecaller123'); }} className="rounded-lg border border-[#b8864b] bg-white px-2.5 py-1 font-semibold cursor-pointer">Telecaller</button>
+                  <button type="button" onClick={() => { setLoginEmail('designer@adityadecor.in'); setLoginPass('designer123'); }} className="rounded-lg border border-[#b8864b] bg-white px-2.5 py-1 font-semibold cursor-pointer">Designer</button>
+                  <button type="button" onClick={() => { setLoginEmail('vendor@adityadecor.in'); setLoginPass('vendor123'); }} className="rounded-lg border border-[#b8864b] bg-white px-2.5 py-1 font-semibold cursor-pointer">Vendor</button>
+                  <Link to="/" className="ml-auto self-center font-semibold text-[#926632] hover:underline">← Storefront</Link>
+                </div>
+              </div>
+            </>
+          )}
         </div>
       </div>
     );
   }
+
+  const isPendingActivation = user.accountActivated === false;
 
   const pendingVendorQuotes = activeVendorQuotes.filter((q) => q.status === 'PENDING');
   const openContacts = activeContacts.filter((c) => c.status !== 'RESOLVED');
@@ -740,10 +795,12 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
         setLocalUsers((prev) => [{
           id: `usr-${Date.now()}`, name: newUser.name.trim(), email: newUser.email.trim().toLowerCase(),
           password: newUser.password, role: newUser.role, status: 'ACTIVE', city: newUser.city, phone: newUser.phone,
-          vendorId: newUser.vendorId || null, totalOrders: 0, totalSpent: 0, joinedAt: new Date().toISOString()
+          vendorId: newUser.vendorId || null, totalOrders: 0, totalSpent: 0,
+          accountActivated: false, activatedAt: null, joinedAt: new Date().toISOString()
         }, ...prev]);
       }
-      toast(`Added ${newUser.role}: ${newUser.name}`, 'success');
+      logActivity(`Created staff ${newUser.role}: ${newUser.email} (pending Admin OTP activation)`, 'security');
+      toast(`Added ${newUser.role}: ${newUser.name} (Pending Email OTP Activation)`, 'success');
       setNewUser({ name: '', email: '', password: '', role: 'DESIGNER', city: '', phone: '', vendorId: '' });
     } catch (err: any) { toast(err.message, 'error'); }
   };
@@ -813,6 +870,8 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
             password: payload.password || 'user123',
             totalOrders: 0,
             totalSpent: 0,
+            accountActivated: false,
+            activatedAt: null,
             joinedAt: new Date().toISOString()
           }, ...prev]);
         }
@@ -1066,7 +1125,7 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
           <button onClick={() => setSidebarOpen(false)} className="rounded p-1 hover:bg-white/10 md:hidden"><X className="h-4 w-4" /></button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-1">
+        <nav className={`flex-1 overflow-y-auto px-2.5 py-3 space-y-1 ${isPendingActivation ? 'opacity-35 pointer-events-none select-none' : ''}`}>
           <button
             onClick={() => selectView('dashboard')}
             className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-xs font-semibold transition cursor-pointer ${
@@ -1132,6 +1191,8 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
+        {isPendingActivation && <PendingActivationBanner user={user} onSignOut={logout} />}
+        <div className={isPendingActivation ? 'flex min-w-0 flex-1 flex-col opacity-40 grayscale-[40%] pointer-events-none select-none' : 'flex min-w-0 flex-1 flex-col'}>
         <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-[#e5dfd5] bg-white px-5 py-3.5 no-print">
           <div className="flex items-center gap-3">
             <button onClick={() => setSidebarOpen(true)} className="rounded-lg border border-[#e5dfd5] p-2 md:hidden"><Menu className="h-4 w-4" /></button>
@@ -1452,9 +1513,26 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
                             ? <span className="rounded-full bg-purple-50 px-2 py-0.5 text-[10px] font-bold text-purple-700">Custom ({u.customPermissions.length})</span>
                             : <span className="text-[#7a7f84]">Role Default</span>}
                         </td>
-                        <td className="p-3"><Badge value={u.status} /></td>
+                        <td className="p-3">
+                          <div className="flex flex-col items-start gap-1">
+                            <Badge value={u.status} />
+                            {u.accountActivated === false ? (
+                              <span className="inline-block rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[9px] font-bold uppercase text-amber-800">Pending OTP Activation</span>
+                            ) : (
+                              <span className="inline-block rounded-full bg-emerald-50 px-2 py-0.5 text-[9px] font-bold uppercase text-emerald-700">ID Activated</span>
+                            )}
+                          </div>
+                        </td>
                         <td className="p-3">{activeVendors.find((v) => v.id === u.vendorId)?.name || '—'}</td>
-                        <td className="p-3 flex gap-1.5">
+                        <td className="p-3 flex flex-wrap gap-1.5">
+                          {isAdmin && u.accountActivated === false && (
+                            <button
+                              onClick={() => setActivatingUser(u)}
+                              className="inline-flex items-center gap-1 rounded bg-emerald-700 px-2.5 py-1 font-semibold text-white hover:bg-emerald-800 cursor-pointer"
+                            >
+                              <ShieldCheck className="h-3 w-3" /> Activate OTP
+                            </button>
+                          )}
                           <button onClick={() => openCredsModal(u)} className="inline-flex items-center gap-1 rounded border border-[#e5dfd5] px-2.5 py-1 font-semibold hover:bg-[#faf8f4] cursor-pointer"><KeyRound className="h-3 w-3" /> Creds / Rights</button>
                           <button disabled={u.id === user.id} onClick={() => deleteUser(u.id)} className="rounded border border-red-200 bg-red-50 p-1.5 text-red-700 disabled:opacity-40 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
                         </td>
@@ -1505,11 +1583,30 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
                         <td className="p-3">{u.city || '—'} • {u.phone || '—'}</td>
                         <td className="p-3"><Badge value={u.source || 'ONLINE'} /></td>
                         <td className="p-3">{u.totalOrders || 0} ({formatMoney(u.totalSpent || 0, settings.currency)})</td>
-                        <td className="p-3"><Badge value={u.status} /></td>
                         <td className="p-3">
-                          {can('customers.manage') && (
-                            <button onClick={() => setEditingCustomer({ ...u, password: '' })} className="rounded border border-[#e5dfd5] px-2.5 py-1 font-semibold hover:bg-[#faf8f4] cursor-pointer">Manage</button>
-                          )}
+                          <div className="flex flex-col items-start gap-1">
+                            <Badge value={u.status} />
+                            {u.accountActivated === false ? (
+                              <span className="inline-block rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[9px] font-bold uppercase text-amber-800">Pending OTP Activation</span>
+                            ) : (
+                              <span className="inline-block rounded-full bg-emerald-50 px-2 py-0.5 text-[9px] font-bold uppercase text-emerald-700">ID Activated</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="p-3">
+                          <div className="flex flex-wrap gap-1.5">
+                            {isAdmin && u.accountActivated === false && (
+                              <button
+                                onClick={() => setActivatingUser(u)}
+                                className="inline-flex items-center gap-1 rounded bg-emerald-700 px-2.5 py-1 font-semibold text-white hover:bg-emerald-800 cursor-pointer"
+                              >
+                                <ShieldCheck className="h-3 w-3" /> Activate OTP
+                              </button>
+                            )}
+                            {can('customers.manage') && (
+                              <button onClick={() => setEditingCustomer({ ...u, password: '' })} className="rounded border border-[#e5dfd5] px-2.5 py-1 font-semibold hover:bg-[#faf8f4] cursor-pointer">Manage</button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -2117,6 +2214,7 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
             </form>
           )}
         </main>
+        </div>
       </div>
 
       {/* Approve Vendor Quote Modal — Requires Quantity */}
@@ -2410,6 +2508,15 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
             }
             toast(`Tracking saved & synced live for ${trackingOrder.orderNumber}!`, 'success');
           }}
+        />
+      )}
+
+      {activatingUser && (
+        <ActivateUserOtpModal
+          target={activatingUser}
+          onClose={() => setActivatingUser(null)}
+          onSendOtp={sendAccountActivationOtp}
+          onVerifyOtp={verifyAccountActivationOtp}
         />
       )}
 

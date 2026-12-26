@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Mail, Save, Send, CheckCircle2, Info, ExternalLink, RotateCcw, Eye } from 'lucide-react';
+import { Mail, Save, Send, CheckCircle2, Info, ExternalLink, RotateCcw, Eye, ShieldCheck, ShieldOff } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { formatDateTime } from '../lib/format';
 import {
@@ -95,6 +95,31 @@ export default function EmailSettingsPanel() {
     }
   };
 
+  const toggleEmailActivation = async () => {
+    const nextActivated = !draft.emailActivated;
+    const nextDraft: EmailSettings = {
+      ...draft,
+      emailActivated: nextActivated,
+      requireStaffOtp: nextActivated ? true : draft.requireStaffOtp,
+      requireAdminActivationOtp: nextActivated ? true : draft.requireAdminActivationOtp
+    };
+    setDraft(nextDraft);
+    setSaving(true);
+    try {
+      await saveEmailSettings(nextDraft);
+      toast(
+        nextActivated
+          ? 'Email & OTP Security ACTIVATED! Staff & created roles now require Email OTP to sign in.'
+          : 'Email OTP login enforcement deactivated.',
+        nextActivated ? 'success' : 'info'
+      );
+    } catch (err: any) {
+      toast(err.message || 'Could not update activation status.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const toggleTrigger = (key: keyof EmailTriggers) => {
     setDraft((prev) => ({
       ...prev,
@@ -110,10 +135,80 @@ export default function EmailSettingsPanel() {
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#efeae1] pb-3">
             <div>
               <h2 className="font-display text-2xl font-bold flex items-center gap-2"><Mail className="h-5 w-5 text-[#926632]" /> Company Email & Real-Time Notifications</h2>
-              <p className="text-[#7a7f84]">Configure sender email, event triggers, and customize the exact email sent for each of the 8 events.</p>
+              <p className="text-[#7a7f84]">Configure sender email, activate mandatory Email OTP security, and customize all 8 event email templates.</p>
             </div>
-            <button disabled={saving} type="submit" className="inline-flex items-center gap-1.5 rounded-lg bg-[#b8864b] px-4 py-2 font-semibold text-white hover:bg-[#926632] cursor-pointer">
-              <Save className="h-3.5 w-3.5" /> {saving ? 'Saving...' : 'Save Settings & Templates'}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={toggleEmailActivation}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 font-bold text-white cursor-pointer disabled:opacity-50 transition ${
+                  draft.emailActivated
+                    ? 'bg-emerald-700 hover:bg-emerald-800'
+                    : 'bg-[#141618] hover:bg-[#926632]'
+                }`}
+              >
+                {draft.emailActivated ? <ShieldCheck className="h-4 w-4" /> : <ShieldOff className="h-4 w-4" />}
+                {draft.emailActivated ? 'Email Activated (Click to Disable)' : 'Activate Email & OTP'}
+              </button>
+              <button disabled={saving} type="submit" className="inline-flex items-center gap-1.5 rounded-lg bg-[#b8864b] px-4 py-2 font-semibold text-white hover:bg-[#926632] cursor-pointer">
+                <Save className="h-3.5 w-3.5" /> {saving ? 'Saving...' : 'Save Settings & Templates'}
+              </button>
+            </div>
+          </div>
+
+          {/* Email OTP Security Activation Status Card */}
+          <div className={`rounded-xl border-2 p-4 flex flex-wrap items-center justify-between gap-3 ${
+            draft.emailActivated ? 'border-emerald-300 bg-emerald-50/70' : 'border-amber-300 bg-amber-50/80'
+          }`}>
+            <div className="space-y-1 max-w-2xl">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                  draft.emailActivated ? 'bg-emerald-700 text-white' : 'bg-amber-600 text-white'
+                }`}>
+                  {draft.emailActivated ? 'ACTIVATED' : 'NOT ACTIVATED'}
+                </span>
+                <strong className="text-sm text-[#141618]">
+                  Mandatory Email OTP Login & Account Activation Security
+                </strong>
+              </div>
+              <p className="text-[11px] text-[#4e5358]">
+                {draft.emailActivated
+                  ? 'ACTIVE: Any Staff or created role (Admin, Manager, Supervisor, Telecaller, Designer, Vendor) MUST enter the 6-digit OTP emailed to their address to log in. Newly created users remain dimmed/read-only until Admin activates their ID via Email OTP.'
+                  : 'Click "Activate Email & OTP" to enforce 6-digit Email OTP login verification for every Staff & created role. Newly created user IDs stay dimmed until Admin activates them via Email OTP.'}
+              </p>
+              <div className="flex flex-wrap gap-4 pt-1">
+                <label className="inline-flex items-center gap-2 font-semibold cursor-pointer text-[#141618]">
+                  <input
+                    type="checkbox"
+                    checked={draft.requireStaffOtp !== false}
+                    onChange={(e) => setDraft({ ...draft, requireStaffOtp: e.target.checked })}
+                    className="h-3.5 w-3.5 accent-emerald-700"
+                  />
+                  Require Email OTP for Staff & Roles Login
+                </label>
+                <label className="inline-flex items-center gap-2 font-semibold cursor-pointer text-[#141618]">
+                  <input
+                    type="checkbox"
+                    checked={draft.requireAdminActivationOtp !== false}
+                    onChange={(e) => setDraft({ ...draft, requireAdminActivationOtp: e.target.checked })}
+                    className="h-3.5 w-3.5 accent-emerald-700"
+                  />
+                  Dim newly created accounts until Admin OTP activation
+                </label>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={toggleEmailActivation}
+              className={`rounded-xl px-4 py-2 text-xs font-bold cursor-pointer border ${
+                draft.emailActivated
+                  ? 'border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-100'
+                  : 'border-[#141618] bg-[#141618] text-white hover:bg-[#926632]'
+              }`}
+            >
+              {draft.emailActivated ? 'Deactivate' : 'Activate Now'}
             </button>
           </div>
 

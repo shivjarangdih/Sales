@@ -92,6 +92,8 @@ CREATE TABLE IF NOT EXISTS `users` (
   `vendorId` VARCHAR(64) NULL,
   `totalOrders` INT NOT NULL DEFAULT 0,
   `totalSpent` DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+  `accountActivated` TINYINT(1) NOT NULL DEFAULT 1,
+  `activatedAt` DATETIME(3) NULL,
   `joinedAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   `updatedAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   PRIMARY KEY (`id`),
@@ -377,4 +379,19 @@ CREATE TABLE IF NOT EXISTS `email_logs` (
   `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (`id`),
   KEY `email_logs_createdAt_idx` (`createdAt`)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS `otp_tokens` (
+  `id` VARCHAR(64) NOT NULL,
+  `userId` VARCHAR(64) NOT NULL,
+  `email` VARCHAR(180) NOT NULL,
+  `purpose` VARCHAR(40) NOT NULL,
+  `codeHash` VARCHAR(128) NOT NULL,
+  `expiresAt` DATETIME(3) NOT NULL,
+  `consumedAt` DATETIME(3) NULL,
+  `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  KEY `otp_tokens_userId_idx` (`userId`),
+  KEY `otp_tokens_expiresAt_idx` (`expiresAt`),
+  CONSTRAINT `otp_tokens_userId_fkey` FOREIGN KEY (`userId`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB;
