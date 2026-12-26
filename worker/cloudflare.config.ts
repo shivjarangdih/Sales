@@ -15,7 +15,8 @@ export default defineConfig({
     },
     env: {
       DB: bindings.d1({
-        name: "aditya-decor-db"
+        name: "aditya-decor-db",
+        id: "3d751241-cded-4b3a-b136-86c82a39262f"
       })
     }
   }

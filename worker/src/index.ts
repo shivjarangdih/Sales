@@ -15,11 +15,16 @@ const STAFF_ROLES = new Set(['ADMIN', 'MANAGER', 'SUPERVISOR', 'TELECALLER', 'DE
 
 function corsHeaders(req: Request, env: Env): Record<string, string> {
   const origin = req.headers.get('Origin') || '';
-  const allowed = (env.FRONTEND_URL || 'https://aditya-decor.pages.dev,http://localhost:5173,http://127.0.0.1:5173')
+  const allowed = (env.FRONTEND_URL || 'https://aditya-decor.pages.dev,https://moducraft-modern.pages.dev,http://localhost:5173,http://127.0.0.1:5173')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
-  const allowOrigin = allowed.includes(origin) || origin.endsWith('.aditya-decor.pages.dev') ? origin : allowed[0] || '*';
+  const allowOrigin =
+    allowed.includes(origin) ||
+    origin.endsWith('.aditya-decor.pages.dev') ||
+    origin.endsWith('.moducraft-modern.pages.dev')
+      ? origin
+      : allowed[0] || '*';
   return {
     'Access-Control-Allow-Origin': allowOrigin,
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
