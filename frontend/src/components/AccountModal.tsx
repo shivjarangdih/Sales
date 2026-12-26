@@ -6,6 +6,8 @@ import { apiRequest } from '../lib/api';
 import { formatDate, formatMoney } from '../lib/format';
 import { getPortalPath, ROLE_META } from '../lib/permissions';
 import { getLatestTrackingEvent, getOrderStatusMeta, isActiveOrder, isCompletedOrder } from '../lib/orderStatus';
+import type { OtpChallengeInfo } from '../types';
+import OtpVerifyForm from './OtpVerifyForm';
 
 export type AccountTabMode = 'login' | 'register' | 'vendor';
 export type SignedInSection = 'profile' | 'orders';
@@ -23,12 +25,13 @@ export default function AccountModal({
   onClose: () => void;
   onTrack?: (orderNumber: string) => void;
 }) {
-  const { user, demoMode, demoOrders, settings, login, register, logout, toast } = useStore();
+  const { user, demoMode, demoOrders, settings, login, verifyLoginOtp, resendLoginOtp, register, logout, toast } = useStore();
   const navigate = useNavigate();
   const [mode, setMode] = useState<AccountTabMode>(initialMode);
   const [section, setSection] = useState<SignedInSection>(initialSection);
   const [orderFilter, setOrderFilter] = useState<'all' | 'current' | 'completed' | 'cancelled'>('all');
   const [apiMyOrders, setApiMyOrders] = useState<typeof demoOrders>([]);
+  const [otpChallenge, setOtpChallenge] = useState<OtpChallengeInfo | null>(null);
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -48,6 +51,7 @@ export default function AccountModal({
       setMode(initialMode);
       setSection(initialSection);
       setOrderFilter('all');
+      setOtpChallenge(null);
       if (!demoMode && user) {
         apiRequest<typeof demoOrders>('/api/orders/mine').then(setApiMyOrders).catch(() => setApiMyOrders([]));
       }
@@ -83,13 +87,18 @@ export default function AccountModal({
     try {
       if (mode === 'register') {
         const u = await register({ name, email, password, phone, city, companyName, gstin, address, stateName, stateCode, pincode });
-        toast(`Welcome to ${settings.storeName}, ${u.name}!`, 'success');
+        toast(`Account created for ${u.name} — pending Admin Email OTP activation.`, 'info');
         onClose();
       } else {
-        const u = await login(email, password);
-        toast(`Welcome back, ${u.name}!`, 'success');
+        const res = await login(email, password);
+        if (res.otpRequired) {
+          setOtpChallenge(res.challenge);
+          toast(`6-digit OTP sent to ${res.challenge.email}`, 'info');
+          return;
+        }
+        toast(`Welcome back, ${res.user.name}!`, 'success');
         onClose();
-        const portal = getPortalPath(u);
+        const portal = getPortalPath(res.user);
         if (portal !== '/') navigate(portal);
       }
     } catch (err: any) {
@@ -97,6 +106,30 @@ export default function AccountModal({
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleVerifyOtp = async (code: string) => {
+    if (!otpChallenge) return;
+    setBusy(true);
+    try {
+      const u = await verifyLoginOtp(otpChallenge.challengeId, code);
+      setOtpChallenge(null);
+      toast(`Welcome back, ${u.name}!`, 'success');
+      onClose();
+      const portal = getPortalPath(u);
+      if (portal !== '/') navigate(portal);
+    } catch (err: any) {
+      toast(err.message || 'Invalid OTP code', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (!otpChallenge) return;
+    const next = await resendLoginOtp(otpChallenge.challengeId);
+    setOtpChallenge(next);
+    toast(`New OTP sent to ${next.email}`, 'info');
   };
 
   return (
@@ -291,7 +324,7 @@ export default function AccountModal({
                 </div>
               )}
             </div>
-          ) : (
+          ) : otpChallenge ? null : (
             <>
               <div className="mb-4 flex border-b border-[#e5dfd5]">
                 <button
@@ -365,6 +398,15 @@ export default function AccountModal({
                 </div>
               )}
             </>
+          )}
+          {!user && otpChallenge && (
+            <OtpVerifyForm
+              challenge={otpChallenge}
+              busy={busy}
+              onVerify={handleVerifyOtp}
+              onResend={handleResendOtp}
+              onCancel={() => setOtpChallenge(null)}
+            />
           )}
         </div>
       </div>

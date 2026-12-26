@@ -177,12 +177,15 @@ model User {
   customPermissionsJson Json?
   vendorId              String?
   vendor       Vendor?    @relation(fields: [vendorId], references: [id], onDelete: SetNull)
-  totalOrders  Int        @default(0)
-  totalSpent   Decimal    @default(0.00) @db.Decimal(14, 2)
-  joinedAt     DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
-  orders       Order[]
-  auditLogs    AuditLog[]
+  totalOrders      Int        @default(0)
+  totalSpent       Decimal    @default(0.00) @db.Decimal(14, 2)
+  accountActivated Boolean    @default(true)
+  activatedAt      DateTime?
+  joinedAt         DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+  orders           Order[]
+  auditLogs        AuditLog[]
+  otpTokens        OtpToken[]
 
   @@index([vendorId])
   @@map("users")
@@ -477,4 +480,20 @@ model EmailLog {
 
   @@index([createdAt])
   @@map("email_logs")
+}
+
+model OtpToken {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  email      String    @db.VarChar(180)
+  purpose    String    @db.VarChar(40)
+  codeHash   String    @db.VarChar(128)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("otp_tokens")
 }

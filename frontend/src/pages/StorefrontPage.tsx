@@ -13,13 +13,15 @@ import ProductModal from '../components/ProductModal';
 import CheckoutModal from '../components/CheckoutModal';
 import TrackOrderModal from '../components/TrackOrderModal';
 import AccountModal, { type AccountTabMode, type SignedInSection } from '../components/AccountModal';
+import PendingActivationBanner from '../components/PendingActivationBanner';
 
 export default function StorefrontPage() {
   const {
     settings, pageContent, categories, products, coupons, reviews, demoOrders,
-    user, cart, wishlist, demoMode, setCurrency, addToCart, toggleWishlist,
+    user, cart, wishlist, demoMode, setCurrency, addToCart, toggleWishlist, logout,
     toast, setLocalReviews, setLocalContacts
   } = useStore();
+  const isPendingActivation = Boolean(user && user.accountActivated === false);
 
   const [activeCat, setActiveCat] = useState('all');
   const [search, setSearch] = useState('');
@@ -122,6 +124,7 @@ export default function StorefrontPage() {
 
   return (
     <div className="min-h-screen" style={{ background: 'var(--canvas-dyn)', color: 'var(--ink-dyn)' }}>
+      {isPendingActivation && user && <PendingActivationBanner user={user} onSignOut={logout} />}
       {settings.showAnnouncement && settings.announcement && (
         <div className="px-4 py-2 text-center text-xs tracking-wide text-[#f4efe6]" style={{ background: 'var(--ink-dyn)' }}>
           {settings.announcement}
@@ -251,6 +254,7 @@ export default function StorefrontPage() {
       </header>
 
       {/* Starts DIRECTLY at Direct Factory Storefront (all hero/banner/category sections above deleted) */}
+      <div className={isPendingActivation ? 'opacity-40 grayscale-[40%] pointer-events-none select-none transition' : 'transition'}>
       <section id="catalog" className="border-b border-[#e5dfd5] bg-[#f2eee7] py-10">
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <div className="flex flex-wrap items-end justify-between gap-4">
@@ -460,6 +464,7 @@ export default function StorefrontPage() {
           </div>
         </div>
       </footer>
+      </div>
 
       {/* Wishlist Drawer */}
       {wishOpen && (

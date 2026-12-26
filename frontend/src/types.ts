@@ -145,6 +145,8 @@ export interface User {
   vendorId: string | null;
   totalOrders?: number;
   totalSpent?: number;
+  accountActivated?: boolean;
+  activatedAt?: string | null;
   joinedAt?: string;
 }
 
@@ -511,9 +513,22 @@ export interface EmailSettings {
   smtpUser: string;
   provider: 'preview' | 'resend' | 'smtp';
   autoSendEnabled: boolean;
+  emailActivated?: boolean;
+  requireStaffOtp?: boolean;
+  requireAdminActivationOtp?: boolean;
   triggers: EmailTriggers;
   templates?: Partial<Record<keyof EmailTriggers, EmailTemplate>>;
   signature: string;
+}
+
+export interface OtpChallengeInfo {
+  challengeId: string;
+  email: string;
+  name: string;
+  role: UserRole;
+  purpose: 'staff_login' | 'admin_activation';
+  expiresAt: number;
+  previewOtp?: string;
 }
 
 export interface EmailLogEntry {
