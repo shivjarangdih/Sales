@@ -428,10 +428,35 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     refreshStore();
     if (isApiConfigured() && getToken()) {
-      apiRequest<User>('/api/auth/me').then((u) => setUser(u)).catch(() => setToken(null));
-      apiRequest<Partial<RolePermissionsMap>>('/api/users/role-permissions')
-        .then((rp) => { if (rp) setRolePermissions({ ...DEFAULT_ROLE_PERMISSIONS, ...rp }); })
-        .catch(() => { /* ignore for customer role */ });
+      apiRequest<User>('/api/auth/me').then((u) => {
+        setUser(u);
+        if (u.role !== 'CUSTOMER') {
+          apiRequest<Partial<RolePermissionsMap>>('/api/users/role-permissions')
+            .then((rp) => { if (rp) setRolePermissions({ ...DEFAULT_ROLE_PERMISSIONS, ...rp }); })
+            .catch(() => {});
+          apiRequest<InvoiceTemplate | null>('/api/store/invoice-template')
+            .then((tpl) => { if (tpl) setInvoiceTemplate({ ...DEFAULT_INVOICE_TEMPLATE, ...tpl }); })
+            .catch(() => {});
+          apiRequest<BillingDocument[]>('/api/store/documents')
+            .then((docs) => { if (Array.isArray(docs)) setBillingDocs(docs); })
+            .catch(() => {});
+          apiRequest<Partial<EmailSettings> | null>('/api/email/settings')
+            .then((es) => {
+              if (es) {
+                setEmailSettings({
+                  ...DEFAULT_EMAIL_SETTINGS,
+                  ...es,
+                  triggers: { ...DEFAULT_EMAIL_SETTINGS.triggers, ...(es.triggers || {}) },
+                  templates: { ...DEFAULT_EMAIL_TEMPLATES, ...(es.templates || {}) }
+                });
+              }
+            })
+            .catch(() => {});
+          apiRequest<EmailLogEntry[]>('/api/email/logs')
+            .then((logs) => { if (Array.isArray(logs)) setEmailLogs(logs); })
+            .catch(() => {});
+        }
+      }).catch(() => setToken(null));
     }
   }, [refreshStore]);
 
