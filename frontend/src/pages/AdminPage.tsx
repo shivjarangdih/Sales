@@ -80,7 +80,7 @@ const EMPTY_PROD_FORM = {
 
 export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'admin' | 'vendor' }) {
   const {
-    user, demoMode, settings, categories, products, coupons, reviews, demoOrders,
+    user, demoMode, settings, pageContent, categories, products, coupons, reviews, demoOrders,
     vendors: storeVendors, contacts: storeContacts, vendorQuotes: storeVendorQuotes, localUsers, rolePermissions,
     auditLogs: storeAuditLogs, invoiceTemplate, billingDocs, emailSettings, emailLogs,
     login, verifyLoginOtp, resendLoginOtp, sendAccountActivationOtp, verifyAccountActivationOtp,
@@ -275,7 +275,11 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
       <div className="grid min-h-screen place-items-center bg-[#111315] p-6">
         <div className="w-full max-w-md rounded-2xl bg-white p-8 shadow-2xl">
           <div className="mb-5 flex items-center gap-3">
-            <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#141618] font-display text-xl font-bold text-[#e4c192]">A</div>
+            {pageContent.brandLogoUrl ? (
+              <img src={pageContent.brandLogoUrl} alt={settings.storeName} className="h-10 w-10 rounded-xl border border-[#e5dfd5] bg-white object-contain p-0.5" />
+            ) : (
+              <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#141618] font-display text-xl font-bold text-[#e4c192]">{pageContent.brandLogoLetter || 'A'}</div>
+            )}
             <div>
               <p className="font-bold leading-tight">{settings.storeName}</p>
               <p className="text-[11px] uppercase tracking-widest text-[#7a7f84]">{defaultMode === 'vendor' ? 'Vendor Portal' : 'Staff & Admin Console'}</p>
@@ -1116,7 +1120,11 @@ export default function AdminPage({ defaultMode = 'admin' }: { defaultMode?: 'ad
       <aside className={`fixed inset-y-0 left-0 z-40 flex w-[252px] shrink-0 flex-col bg-[#111315] text-[#c4c9cf] transition-transform md:sticky md:top-0 md:h-screen md:translate-x-0 no-print ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="flex items-center justify-between border-b border-white/10 px-4 py-4 text-white">
           <div className="flex items-center gap-2.5">
-            <div className="grid h-9 w-9 place-items-center rounded-lg border border-[#e4c192]/35 bg-[#1c1f22] font-display text-lg font-bold text-[#e4c192]">A</div>
+            {pageContent.brandLogoUrl ? (
+              <img src={pageContent.brandLogoUrl} alt={settings.storeName} className="h-9 w-9 rounded-lg border border-white/15 bg-white object-contain p-0.5" />
+            ) : (
+              <div className="grid h-9 w-9 place-items-center rounded-lg border border-[#e4c192]/35 bg-[#1c1f22] font-display text-lg font-bold text-[#e4c192]">{pageContent.brandLogoLetter || 'A'}</div>
+            )}
             <div className="leading-tight">
               <strong className="block font-display text-lg">{settings.storeName}</strong>
               <span className="text-[10px] uppercase tracking-widest text-[#e4c192]">{ROLE_META[user.role].label} Menu</span>

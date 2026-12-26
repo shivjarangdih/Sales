@@ -21,22 +21,27 @@ const PRESET_IMAGES = [
 
 type SectionKey = 'brand' | 'hero' | 'menus' | 'categories' | 'sections' | 'theme';
 
-function readFileAsCompressedDataUrl(file: File): Promise<string> {
+function readFileAsCompressedDataUrl(file: File, preserveAlpha = false): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = (ev) => {
+      const raw = String(ev.target?.result || '');
+      if (preserveAlpha && file.type === 'image/svg+xml') {
+        resolve(raw);
+        return;
+      }
       const img = new Image();
       img.onload = () => {
         const canvas = document.createElement('canvas');
-        const maxW = 1280;
+        const maxW = preserveAlpha ? 400 : 1280;
         const scale = Math.min(1, maxW / img.width);
-        canvas.width = img.width * scale;
-        canvas.height = img.height * scale;
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
         canvas.getContext('2d')?.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.8));
+        resolve(preserveAlpha ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.8));
       };
       img.onerror = reject;
-      img.src = String(ev.target?.result || '');
+      img.src = raw;
     };
     reader.onerror = reject;
     reader.readAsDataURL(file);
@@ -96,15 +101,17 @@ export default function PageDesignerEditor() {
     }
   };
 
-  const uploadImage = async (e: React.ChangeEvent<HTMLInputElement>, onDone: (dataUrl: string) => void) => {
+  const uploadImage = async (e: React.ChangeEvent<HTMLInputElement>, onDone: (dataUrl: string) => void, preserveAlpha = false) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const url = await readFileAsCompressedDataUrl(file);
+      const url = await readFileAsCompressedDataUrl(file, preserveAlpha);
       onDone(url);
-      toast('Image loaded — click Publish to save live!', 'info');
+      toast(preserveAlpha ? 'Logo uploaded — click Publish Changes to save live!' : 'Image loaded — click Publish to save live!', 'info');
     } catch {
       toast('Could not read image file.', 'error');
+    } finally {
+      e.target.value = '';
     }
   };
 
@@ -177,13 +184,23 @@ export default function PageDesignerEditor() {
               <div className="grid gap-3 sm:grid-cols-[100px_1fr]">
                 <label className="block"><span className="font-bold text-[#7a7f84]">Logo Letter</span><input maxLength={2} value={draft.brandLogoLetter} onChange={(e) => setDraft({ ...draft, brandLogoLetter: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 text-center font-bold" /></label>
                 <label className="block">
-                  <span className="font-bold text-[#7a7f84]">Custom Logo Image URL (optional)</span>
-                  <div className="mt-1 flex gap-2">
-                    <input value={draft.brandLogoUrl} onChange={(e) => setDraft({ ...draft, brandLogoUrl: e.target.value })} placeholder="https://... or upload" className="flex-1 rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
-                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#e5dfd5] px-3 py-2 font-semibold hover:bg-[#f2eee7]">
-                      <Upload className="h-3.5 w-3.5" /> Upload
-                      <input type="file" accept="image/*" hidden onChange={(e) => uploadImage(e, (url) => setDraft({ ...draft, brandLogoUrl: url }))} />
+                  <span className="font-bold text-[#7a7f84]">Website Logo (Upload PNG/JPG/SVG or paste URL)</span>
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    {draft.brandLogoUrl ? (
+                      <img src={draft.brandLogoUrl} alt="Logo" className="h-9 w-9 shrink-0 rounded-lg border border-[#e5dfd5] bg-white object-contain p-0.5" />
+                    ) : (
+                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-sm font-bold text-[#e4c192]" style={{ background: draft.theme.inkColor, fontFamily: draft.theme.displayFont }}>{draft.brandLogoLetter || 'A'}</span>
+                    )}
+                    <input value={draft.brandLogoUrl} onChange={(e) => setDraft({ ...draft, brandLogoUrl: e.target.value })} placeholder="https://... or click Upload Logo" className="flex-1 min-w-[140px] rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" />
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#141618] px-3 py-2 font-semibold text-white hover:bg-[#926632]">
+                      <Upload className="h-3.5 w-3.5" /> Upload Logo
+                      <input type="file" accept="image/*" hidden onChange={(e) => uploadImage(e, (url) => setDraft({ ...draft, brandLogoUrl: url }), true)} />
                     </label>
+                    {draft.brandLogoUrl && (
+                      <button type="button" onClick={() => setDraft({ ...draft, brandLogoUrl: '' })} className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-2 font-semibold text-red-700 hover:bg-red-100 cursor-pointer">
+                        Remove
+                      </button>
+                    )}
                   </div>
                 </label>
               </div>
@@ -215,6 +232,32 @@ export default function PageDesignerEditor() {
                     <span className="font-bold text-[#7a7f84]">Monogram</span>
                     <input maxLength={2} value={draft.brandLogoLetter} onChange={(e) => setDraft({ ...draft, brandLogoLetter: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-white px-2 py-2 text-center font-bold" />
                   </label>
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5 border-t border-[#e2d1b6]/70 pt-2.5">
+                  {draft.brandLogoUrl ? (
+                    <img src={draft.brandLogoUrl} alt="Website Logo" className="h-10 w-10 shrink-0 rounded-lg border border-[#e5dfd5] bg-white object-contain p-0.5" />
+                  ) : (
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-base font-bold text-[#e4c192]" style={{ background: draft.theme.inkColor, fontFamily: draft.theme.displayFont }}>{draft.brandLogoLetter || 'A'}</span>
+                  )}
+                  <input
+                    value={draft.brandLogoUrl}
+                    onChange={(e) => setDraft({ ...draft, brandLogoUrl: e.target.value })}
+                    placeholder="Paste logo URL or upload PNG / JPG / SVG"
+                    className="flex-1 min-w-[160px] rounded-lg border border-[#e5dfd5] bg-white px-3 py-2"
+                  />
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#141618] px-3.5 py-2 font-semibold text-white hover:bg-[#926632]">
+                    <Upload className="h-3.5 w-3.5" /> Upload Logo
+                    <input type="file" accept="image/*" hidden onChange={(e) => uploadImage(e, (url) => setDraft({ ...draft, brandLogoUrl: url }), true)} />
+                  </label>
+                  {draft.brandLogoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setDraft({ ...draft, brandLogoUrl: '' })}
+                      className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-2 font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" /> Remove
+                    </button>
+                  )}
                 </div>
               </div>
               <div className="flex items-center justify-between pt-1">
@@ -452,7 +495,11 @@ export default function PageDesignerEditor() {
                 <div className="rounded-xl border border-[#e5dfd5] bg-white p-3.5 shadow-xs space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <span className="grid h-8 w-8 place-items-center rounded-lg text-sm font-bold text-[#e4c192]" style={{ background: draft.theme.inkColor, fontFamily: draft.theme.displayFont }}>{draft.brandLogoLetter || 'A'}</span>
+                      {draft.brandLogoUrl ? (
+                        <img src={draft.brandLogoUrl} alt="logo" className="h-8 w-8 rounded-lg border border-[#e5dfd5] bg-white object-contain p-0.5" />
+                      ) : (
+                        <span className="grid h-8 w-8 place-items-center rounded-lg text-sm font-bold text-[#e4c192]" style={{ background: draft.theme.inkColor, fontFamily: draft.theme.displayFont }}>{draft.brandLogoLetter || 'A'}</span>
+                      )}
                       <div className="leading-tight">
                         <span className="block text-base font-bold" style={{ fontFamily: draft.theme.displayFont }}>{brandDraft.storeName || 'Website Header'}</span>
                         {draft.brandSubtext && <span className="block text-[9px] uppercase tracking-widest text-[#7a7f84]">{draft.brandSubtext}</span>}
