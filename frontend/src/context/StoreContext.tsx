@@ -382,6 +382,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     document.documentElement.style.setProperty('--font-display-dyn', `"${theme.displayFont || 'Cormorant Garamond'}", Georgia, serif`);
   }, [pageContent.theme, settings.accentColor]);
 
+  useEffect(() => {
+    const title = settings.storeName?.trim() || 'Aditya Decor';
+    const sub = pageContent.brandSubtext?.trim();
+    document.title = sub ? `${title} — ${sub}` : title;
+  }, [settings.storeName, pageContent.brandSubtext]);
+
   const toast = useCallback((msg: string, type: 'info' | 'success' | 'error' = 'info') => {
     const id = Date.now() + Math.random();
     setToasts((prev) => [...prev, { id, msg, type }]);
