@@ -171,8 +171,8 @@ export default function PageDesignerEditor() {
           {section === 'brand' && (
             <>
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block"><span className="font-bold text-[#7a7f84]">Store Name</span><input value={brandDraft.storeName} onChange={(e) => setBrandDraft({ ...brandDraft, storeName: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
-                <label className="block"><span className="font-bold text-[#7a7f84]">Logo Subtext</span><input value={draft.brandSubtext} onChange={(e) => setDraft({ ...draft, brandSubtext: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
+                <label className="block"><span className="font-bold text-[#7a7f84]">Website Header / Brand Name</span><input value={brandDraft.storeName} onChange={(e) => setBrandDraft({ ...brandDraft, storeName: e.target.value })} placeholder="e.g. Aditya Decor" className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 font-semibold" /><span className="mt-0.5 block text-[10px] text-[#7a7f84]">Shown in header, footer, portals & browser tab title.</span></label>
+                <label className="block"><span className="font-bold text-[#7a7f84]">Header Subtext / Logo Subtitle</span><input value={draft.brandSubtext} onChange={(e) => setDraft({ ...draft, brandSubtext: e.target.value })} placeholder="e.g. Decor Containers" className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2" /></label>
               </div>
               <div className="grid gap-3 sm:grid-cols-[100px_1fr]">
                 <label className="block"><span className="font-bold text-[#7a7f84]">Logo Letter</span><input maxLength={2} value={draft.brandLogoLetter} onChange={(e) => setDraft({ ...draft, brandLogoLetter: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-[#faf8f4] px-3 py-2 text-center font-bold" /></label>
@@ -200,7 +200,24 @@ export default function PageDesignerEditor() {
 
           {section === 'menus' && (
             <>
-              <div className="flex items-center justify-between">
+              <div className="rounded-xl border border-[#e2d1b6] bg-[#faf4ea] p-3.5 space-y-2.5">
+                <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#926632]">Website Header Identity</h3>
+                <div className="grid gap-2.5 sm:grid-cols-[1fr_1fr_80px]">
+                  <label className="block">
+                    <span className="font-bold text-[#7a7f84]">Website Header Name *</span>
+                    <input value={brandDraft.storeName} onChange={(e) => setBrandDraft({ ...brandDraft, storeName: e.target.value })} placeholder="e.g. Aditya Decor" className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-white px-3 py-2 font-semibold" />
+                  </label>
+                  <label className="block">
+                    <span className="font-bold text-[#7a7f84]">Header Subtext</span>
+                    <input value={draft.brandSubtext} onChange={(e) => setDraft({ ...draft, brandSubtext: e.target.value })} placeholder="e.g. Decor Containers" className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-white px-3 py-2" />
+                  </label>
+                  <label className="block">
+                    <span className="font-bold text-[#7a7f84]">Monogram</span>
+                    <input maxLength={2} value={draft.brandLogoLetter} onChange={(e) => setDraft({ ...draft, brandLogoLetter: e.target.value })} className="mt-1 w-full rounded-lg border border-[#e5dfd5] bg-white px-2 py-2 text-center font-bold" />
+                  </label>
+                </div>
+              </div>
+              <div className="flex items-center justify-between pt-1">
                 <h3 className="text-sm font-bold">Navbar Menu Items</h3>
                 <button
                   type="button"
@@ -436,7 +453,10 @@ export default function PageDesignerEditor() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <span className="grid h-8 w-8 place-items-center rounded-lg text-sm font-bold text-[#e4c192]" style={{ background: draft.theme.inkColor, fontFamily: draft.theme.displayFont }}>{draft.brandLogoLetter || 'A'}</span>
-                      <span className="text-base font-bold" style={{ fontFamily: draft.theme.displayFont }}>{brandDraft.storeName}</span>
+                      <div className="leading-tight">
+                        <span className="block text-base font-bold" style={{ fontFamily: draft.theme.displayFont }}>{brandDraft.storeName || 'Website Header'}</span>
+                        {draft.brandSubtext && <span className="block text-[9px] uppercase tracking-widest text-[#7a7f84]">{draft.brandSubtext}</span>}
+                      </div>
                     </div>
                     <nav className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-[#4e5358]">
                       {draft.navItems.filter((n) => n.visible).map((n, i) => (
