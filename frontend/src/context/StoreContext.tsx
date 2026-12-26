@@ -388,6 +388,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     document.title = sub ? `${title} — ${sub}` : title;
   }, [settings.storeName, pageContent.brandSubtext]);
 
+  useEffect(() => {
+    if (!pageContent.brandLogoUrl) return;
+    let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'icon';
+      document.head.appendChild(link);
+    }
+    link.href = pageContent.brandLogoUrl;
+  }, [pageContent.brandLogoUrl]);
+
   const toast = useCallback((msg: string, type: 'info' | 'success' | 'error' = 'info') => {
     const id = Date.now() + Math.random();
     setToasts((prev) => [...prev, { id, msg, type }]);

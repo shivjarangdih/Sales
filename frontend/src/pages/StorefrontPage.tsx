@@ -136,7 +136,7 @@ export default function StorefrontPage() {
         <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-2 px-4 sm:px-6">
           <a href="#catalog" className="flex shrink-0 items-center gap-2">
             {pageContent.brandLogoUrl ? (
-              <img src={pageContent.brandLogoUrl} alt={settings.storeName} className="h-9 w-9 rounded-xl object-cover border border-[#e5dfd5]" />
+              <img src={pageContent.brandLogoUrl} alt={settings.storeName} className="h-9 w-9 rounded-xl border border-[#e5dfd5] bg-white object-contain p-0.5" />
             ) : (
               <div className="grid h-9 w-9 place-items-center rounded-xl border border-[#e4c192]/40 font-display text-lg font-bold text-[#e4c192]" style={{ background: 'var(--ink-dyn)' }}>
                 {pageContent.brandLogoLetter || 'A'}

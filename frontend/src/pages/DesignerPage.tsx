@@ -9,7 +9,7 @@ import OtpVerifyForm from '../components/OtpVerifyForm';
 import PendingActivationBanner from '../components/PendingActivationBanner';
 
 export default function DesignerPage() {
-  const { user, settings, rolePermissions, login, verifyLoginOtp, resendLoginOtp, logout, toast } = useStore();
+  const { user, settings, pageContent, rolePermissions, login, verifyLoginOtp, resendLoginOtp, logout, toast } = useStore();
   const [email, setEmail] = useState('designer@adityadecor.in');
   const [password, setPassword] = useState('designer123');
   const [busy, setBusy] = useState(false);
@@ -117,7 +117,11 @@ export default function DesignerPage() {
       {pendingActivation && <PendingActivationBanner user={user} onSignOut={logout} />}
       <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-[#e5dfd5] bg-[#111315] px-6 py-3 text-white">
         <div className="flex items-center gap-3">
-          <div className="grid h-9 w-9 place-items-center rounded-lg bg-[#b8864b]"><Palette className="h-4 w-4" /></div>
+          {pageContent.brandLogoUrl ? (
+            <img src={pageContent.brandLogoUrl} alt={settings.storeName} className="h-9 w-9 rounded-lg border border-white/20 bg-white object-contain p-0.5" />
+          ) : (
+            <div className="grid h-9 w-9 place-items-center rounded-lg bg-[#b8864b]"><Palette className="h-4 w-4" /></div>
+          )}
           <div>
             <strong className="block text-sm">{settings.storeName} — Website Designer</strong>
             <span className="text-[11px] text-[#e4c192]">Signed in as {user.name} ({user.role})</span>
